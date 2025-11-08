@@ -117,6 +117,9 @@ namespace UnityEngine.XR.Hands.Samples.VisualizerSample
         HandGameObjects m_LeftHandGameObjects;
         HandGameObjects m_RightHandGameObjects;
 
+        public HandGameObjects LeftHand { get => m_LeftHandGameObjects; }
+        public HandGameObjects RightHand { get => m_RightHandGameObjects; }
+
         static readonly List<XRHandSubsystem> s_SubsystemsReuse = new List<XRHandSubsystem>();
 
         /// <summary>
@@ -183,7 +186,9 @@ namespace UnityEngine.XR.Hands.Samples.VisualizerSample
         protected void Update()
         {
             if (m_Subsystem != null && m_Subsystem.running)
+            {
                 return;
+            }
 
             SubsystemManager.GetSubsystems(s_SubsystemsReuse);
             var foundRunningHandSubsystem = false;
@@ -349,12 +354,12 @@ namespace UnityEngine.XR.Hands.Samples.VisualizerSample
                 m_VelocityType);
         }
 
-        class HandGameObjects
+        public class HandGameObjects
         {
             GameObject m_HandRoot;
             GameObject m_DrawJointsParent;
 
-            GameObject[] m_DrawJoints = new GameObject[XRHandJointID.EndMarker.ToIndex()];
+            public GameObject[] m_DrawJoints = new GameObject[XRHandJointID.EndMarker.ToIndex()];
             GameObject[] m_VelocityParents = new GameObject[XRHandJointID.EndMarker.ToIndex()];
             LineRenderer[] m_Lines = new LineRenderer[XRHandJointID.EndMarker.ToIndex()];
             JointVisualizer[] m_JointVisualizers = new JointVisualizer[XRHandJointID.EndMarker.ToIndex()];
