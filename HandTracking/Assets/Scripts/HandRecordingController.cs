@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.XR.Hands.Samples.VisualizerSample;
@@ -28,27 +29,27 @@ public class HandRecordingController : MonoBehaviour
             frame.time = _playTime;
             //TODO: consolidate right and left i.e: 
             //Right
-            foreach (var hand in _handVisualizer.RightHand.m_DrawJoints)
+            foreach (var handJoint in _handVisualizer.RightHand.m_DrawJoints)
             {
                 var joint = new JointData()
                 {
-                    name = hand.name,
-                    position = hand.transform.position,
-                    rotation = hand.transform.rotation.eulerAngles,
+                    name = handJoint.name,
+                    position = handJoint.transform.position,
+                    rotation = handJoint.transform.rotation.eulerAngles,
                 };
                 frame.right.Add(joint);
             }
 
             //Left
-            foreach (var hand in _handVisualizer.LeftHand.m_DrawJoints)
+            foreach (var handJoint in _handVisualizer.LeftHand.m_DrawJoints)
             {
                 var joint = new JointData()
                 {
-                    name = hand.name,
-                    position = hand.transform.position,
-                    rotation = hand.transform.rotation.eulerAngles,
+                    name = handJoint.name,
+                    position = handJoint.transform.position,
+                    rotation = handJoint.transform.rotation.eulerAngles,
                 };
-                frame.right.Add(joint);
+                frame.left.Add(joint);
             }
 
             _record.Add(frame);
@@ -57,7 +58,9 @@ public class HandRecordingController : MonoBehaviour
 
             if(_playTime >= 5)
             {
-                StopRecording();
+                var rc = StopRecording();
+                //TEMP
+                JsonManager.ExportHandRecordingToJSON(rc);
             }
         }
     }
@@ -75,12 +78,13 @@ public class HandRecordingController : MonoBehaviour
 
         var ret = new HandRecording()
         {
-            id = "0",
+            id = Guid.NewGuid().ToString(),
             duration = _playTime,
             frames = _record.ToArray(),
         };
         
         Debug.Log(string.Format("Recording stopped. Time:{0}, Frames:{1}", ret.duration,ret.frames.Length));
+
         return ret;
     }
 }
