@@ -6,7 +6,7 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes:
   - enabled: 1
-    path: Assets/Samples/XR Hands/1.7.0/Gestures/DEMOHandGestures.unity
+    path: Assets/Scenes/DEMOHandGestures.unity
     guid: 5d50fe1362f209f4db73c02cbe536968
   - enabled: 1
     path: Assets/Samples/XR Hands/1.7.0/Gestures/HandGestures.unity
