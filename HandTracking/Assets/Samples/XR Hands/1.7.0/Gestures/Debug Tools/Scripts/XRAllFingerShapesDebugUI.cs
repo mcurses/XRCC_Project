@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using TMPro;
 using UnityEngine.XR.Hands.Gestures;
 
 namespace UnityEngine.XR.Hands.Samples.Gestures.DebugTools
@@ -68,7 +69,9 @@ namespace UnityEngine.XR.Hands.Samples.Gestures.DebugTools
             for (var i = 0; i < m_XRFingerShapeDebugGraphs.Length; i++)
             {
                 if (shapes.TryGetFullCurl(out var fullCurl))
+                {
                     graph.SetFingerShape((int)XRFingerShapeType.FullCurl, fullCurl);
+                }
                 else
                     graph.HideFingerShape((int)XRFingerShapeType.FullCurl);
 

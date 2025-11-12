@@ -55,8 +55,8 @@ public class HandModelCreator : MonoBehaviour
     
     public void CreateHandModels()
     {
-        CreateHand("LeftHand", leftHandJoints, Vector3.left * 0.3f);
-        CreateHand("RightHand", rightHandJoints, Vector3.right * 0.3f);
+        CreateHand("LeftHand", leftHandJoints, Vector3.zero);
+        CreateHand("RightHand", rightHandJoints, Vector3.zero);
     }
     
     private void CreateHand(string handName, Dictionary<string, Transform> jointDict, Vector3 offset)

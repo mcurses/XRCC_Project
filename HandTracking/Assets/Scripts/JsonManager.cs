@@ -18,7 +18,7 @@ namespace HandRecording
             {
                 string json = JsonUtility.ToJson(record);
 
-                string destination = string.Format(@"{0}/HandRecording_{1}.JSON", Application.persistentDataPath, record.id);
+                string destination = string.Format(@"{0}/HandRecording_{1}.JSON", Application.persistentDataPath, DateTime.Now.ToString("yyyy-MM-dd-hh-mm-ss"));
                 File.WriteAllText(destination, json); //Creates new file or overwrites it otherwise
                 return true;
             }

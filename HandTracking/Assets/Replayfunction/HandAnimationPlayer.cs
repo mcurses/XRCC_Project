@@ -42,18 +42,18 @@ public class HandAnimationPlayer : MonoBehaviour
     
     void Update()
     {
-        if (Input.GetKeyDown(KeyCode.Space))
-        {
-            if (isPlaying)
-                StopAnimation();
-            else
-                PlayAnimation();
-        }
+        //if (Input.GetKeyDown(KeyCode.Space))
+        //{
+        //    if (isPlaying)
+        //        StopAnimation();
+        //    else
+        //        PlayAnimation();
+        //}
         
-        if (Input.GetKeyDown(KeyCode.R))
-        {
-            RestartAnimation();
-        }
+        //if (Input.GetKeyDown(KeyCode.R))
+        //{
+        //    RestartAnimation();
+        //}
     }
     
     public void LoadAnimationData()
@@ -168,6 +168,10 @@ public class HandAnimationPlayer : MonoBehaviour
             if (handJoints.ContainsKey(jointData.name))
             {
                 Transform joint = handJoints[jointData.name];
+                if(jointData.name == "Wrist")
+                {
+                    Debug.Log(jointData.position.ToVector3().ToString());
+                }
                 joint.localPosition = jointData.position.ToVector3();
                 joint.localRotation = jointData.rotation.ToQuaternion();
             }
