@@ -1,57 +1,59 @@
 using UnityEngine;
 using System;
 using System.IO;
-
-/// <summary>
-/// Contains helper classes to import and export JSON data
-/// </summary>
-public class JsonManager
+namespace HandRecording
 {
     /// <summary>
-    /// Exports HandRecording data to Json and saves on file system.
+    /// Contains helper classes to import and export JSON data
     /// </summary>
-    /// <returns>Wether the save threw an error.</returns>
-    public static bool ExportHandRecordingToJSON(HandRecording record)
+    public class JsonManager
     {
-        try
+        /// <summary>
+        /// Exports HandRecording data to Json and saves on file system.
+        /// </summary>
+        /// <returns>Wether the save threw an error.</returns>
+        public static bool ExportHandRecordingToJSON(HandRecording record)
         {
-            string json = JsonUtility.ToJson(record);
-
-            string destination = string.Format(@"{0}/HandRecording_{1}.JSON", Application.persistentDataPath, record.id);
-            File.WriteAllText(destination, json); //Creates new file or overwrites it otherwise
-            return true;
-        }
-        catch (Exception ex)
-        {
-            Debug.LogError(ex.Message);
-            return false;
-        }
-    }
-
-    /// <summary>
-    /// Parses JSON into HandRecording object from file.
-    /// </summary>
-    /// <param name="path">The path of the Json.</param>
-    /// <returns>The parsed Json data as HandRecording object.</returns>
-    public static HandRecording ImportHandRecordingToJSON(string path)
-    {
-        try
-        {
-            if (File.Exists(path))
+            try
             {
-                string json = File.ReadAllText(path);
-                return JsonUtility.FromJson<HandRecording>(json);
+                string json = JsonUtility.ToJson(record);
+
+                string destination = string.Format(@"{0}/HandRecording_{1}.JSON", Application.persistentDataPath, record.id);
+                File.WriteAllText(destination, json); //Creates new file or overwrites it otherwise
+                return true;
             }
-            else
+            catch (Exception ex)
             {
-                Debug.LogError("File " + path + " does not exist!");
+                Debug.LogError(ex.Message);
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Parses JSON into HandRecording object from file.
+        /// </summary>
+        /// <param name="path">The path of the Json.</param>
+        /// <returns>The parsed Json data as HandRecording object.</returns>
+        public static HandRecording ImportHandRecordingToJSON(string path)
+        {
+            try
+            {
+                if (File.Exists(path))
+                {
+                    string json = File.ReadAllText(path);
+                    return JsonUtility.FromJson<HandRecording>(json);
+                }
+                else
+                {
+                    Debug.LogError("File " + path + " does not exist!");
+                    return null;
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError(ex.Message);
                 return null;
             }
-        }
-        catch (Exception ex)
-        {
-            Debug.LogError(ex.Message);
-            return null;
         }
     }
 }
