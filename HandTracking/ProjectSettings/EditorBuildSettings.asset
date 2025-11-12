@@ -6,12 +6,15 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes:
   - enabled: 1
+    path: Assets/Scenes/MR-DEMOHandGestures 1.unity
+    guid: ed9cd6266ddbb8543894fe83b7ff9569
+  - enabled: 0
     path: Assets/Scenes/DEMOHandGestures.unity
     guid: 5d50fe1362f209f4db73c02cbe536968
-  - enabled: 1
+  - enabled: 0
     path: Assets/Samples/XR Hands/1.7.0/Gestures/HandGestures.unity
     guid: cd792f2302b8b6f4c9f264e2a4503e15
-  - enabled: 1
+  - enabled: 0
     path: Assets/Scenes/SampleScene.unity
     guid: 55daccc09a3b69647bbab145b54a3ab3
   m_configObjects:
