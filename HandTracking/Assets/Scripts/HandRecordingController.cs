@@ -1,25 +1,32 @@
 using System;
 using System.Collections.Generic;
 using TMPro;
+using Playback;
 using UnityEngine;
-using UnityEngine.UIElements;
 using UnityEngine.XR.Hands.Samples.VisualizerSample;
+using XRCC.UI;
 
 namespace HandRecording
 {
     [RequireComponent(typeof(HandVisualizer))]
     public class HandRecordingController : MonoBehaviour
     {
+        [Header("Recording Settings")]
+        [SerializeField] private bool autoStartOnPlay = true;
+        [SerializeField] private float preRecordCountdown = 3f;
+        [SerializeField] private float maxRecordDuration = 10f;
+        [SerializeField] private TextMeshProUGUI statusLabel;
+        private bool spawnControlPanel = true;
+        private Vector3 controlPanelOffset = new Vector3(0f, 1.35f, 0.8f);
+
         private HandVisualizer _handVisualizer;
+        private List<HandFrame> _record = new();
+        private string _lastSavedRecordingPath;
+        private HandRecording _latestRecording;
+        private float _playTime;
+        private float _prerecordTime;
 
-        private bool _isRecording = false;
-
-        private List<HandFrame> _record;
-        private float _playTime = 0;
-
-        private float _prerecordTime = 3;
-
-        private enum RecordState
+        public enum RecordState
         {
             Stop,
             Pre,
@@ -27,19 +34,33 @@ namespace HandRecording
         }
 
         private RecordState _state = RecordState.Stop;
+        private string _statusMessage = "Idle";
+        private InHeadsetControlPanel _spawnedPanel;
 
-        public TextMeshProUGUI _debugText;
+        public event Action<string> RecordingStatusChanged;
+        public event Action<RecordState> RecordingStateChanged;
+
+        public RecordState CurrentState => _state;
+        public bool IsRecording => _state == RecordState.Record;
+        public bool IsPreparing => _state == RecordState.Pre;
+        public string StatusMessage => _statusMessage;
+        public HandRecording LatestRecording => _latestRecording ?? LoadLatestRecording();
 
         void Start()
         {
             Debug.Log(Application.persistentDataPath);
 
             _handVisualizer = GetComponent<HandVisualizer>();
+            SetStatus("Idle");
 
-            StartRecording();
+            if (autoStartOnPlay)
+            {
+                StartRecording();
+            }
+
+            TrySpawnControlPanel();
         }
 
-        // Update is called once per frame
         void Update()
         {
             switch (_state)
@@ -48,79 +69,93 @@ namespace HandRecording
                     break;
                 case RecordState.Pre:
                     _prerecordTime -= Time.deltaTime;
-                    _debugText.text = (Mathf.Round(_prerecordTime *100.0f)/100.0f).ToString();
-                    if(_prerecordTime < 0 )
+                    SetStatus($"Recording in {Mathf.Max(0f, _prerecordTime):0.0}s");
+                    if (_prerecordTime <= 0f)
+                    {
                         _state = RecordState.Record;
+                        RecordingStateChanged?.Invoke(_state);
+                        SetStatus("Recording 0.0s");
+                    }
                     break;
                 case RecordState.Record:
-
-                    var frame = new HandFrame();
-                    frame.time = _playTime;
-                    _debugText.text = (Mathf.Round(_playTime * 100.0f) / 100.0f).ToString();
-                    //TODO: consolidate right and left i.e: 
-                    //Right
-                    if (_handVisualizer.RightHand != null)
-                        foreach (var handJoint in _handVisualizer.RightHand.m_DrawJoints)
-                        {
-                            if(handJoint.name.ToLower() == "wrist")
-                            {
-                                Debug.Log("Right:" + handJoint.transform.position.ToString());
-                            }
-                            var joint = new JointData()
-                            {
-                                name = handJoint.name,
-                                position = handJoint.transform.position,
-                                rotation = handJoint.transform.rotation.eulerAngles,
-                            };
-                            frame.right.Add(joint);
-                        }
-
-                    //Left
-                    if (_handVisualizer.LeftHand != null)
-                        foreach (var handJoint in _handVisualizer.LeftHand.m_DrawJoints)
-                        {
-                            if (handJoint.name.ToLower() == "wrist")
-                            {
-                                Debug.Log("Left:" + handJoint.transform.position.ToString());
-                            }
-                            var joint = new JointData()
-                            {
-                                name = handJoint.name,
-                                position = handJoint.transform.position,
-                                rotation = handJoint.transform.rotation.eulerAngles,
-                            };
-                            frame.left.Add(joint);
-                        }
-
-                    _record.Add(frame);
-
+                    CaptureFrame();
                     _playTime += Time.deltaTime;
+                    SetStatus($"Recording {_playTime:0.0}s");
 
-                    if (_playTime >= 10)
+                    if (_playTime >= maxRecordDuration)
                     {
-                        var rc = StopRecording();
-                        //TEMP
-                        JsonManager.ExportHandRecordingToJSON(rc);
-                        StartRecording();
+                        StopRecording();
                     }
                     break;
             }
         }
 
+        private void CaptureFrame()
+        {
+            var frame = new HandFrame
+            {
+                time = _playTime
+            };
+
+            if (_handVisualizer.RightHand != null)
+            {
+                foreach (var handJoint in _handVisualizer.RightHand.m_DrawJoints)
+                {
+                    if (handJoint == null) continue;
+
+                    var joint = new JointData
+                    {
+                        name = handJoint.name,
+                        position = handJoint.transform.position,
+                        rotation = handJoint.transform.rotation.eulerAngles,
+                    };
+                    frame.right.Add(joint);
+                }
+            }
+
+            if (_handVisualizer.LeftHand != null)
+            {
+                foreach (var handJoint in _handVisualizer.LeftHand.m_DrawJoints)
+                {
+                    if (handJoint == null) continue;
+
+                    var joint = new JointData
+                    {
+                        name = handJoint.name,
+                        position = handJoint.transform.position,
+                        rotation = handJoint.transform.rotation.eulerAngles,
+                    };
+                    frame.left.Add(joint);
+                }
+            }
+
+            _record.Add(frame);
+        }
+
         public void StartRecording()
         {
+            if (_state != RecordState.Stop)
+            {
+                return;
+            }
+
             _state = RecordState.Pre;
-            _prerecordTime = 3;
+            RecordingStateChanged?.Invoke(_state);
+
+            _prerecordTime = preRecordCountdown;
             _record = new List<HandFrame>();
-            _playTime = 0;
-            _isRecording = true;
+            _playTime = 0f;
+            SetStatus($"Recording in {_prerecordTime:0.0}s");
         }
 
         public HandRecording StopRecording()
         {
-            _isRecording = false;
+            if (_state == RecordState.Stop)
+            {
+                return null;
+            }
 
-            var ret = new HandRecording()
+            var ret = new HandRecording
             {
                 id = Guid.NewGuid().ToString(),
                 duration = _playTime,
@@ -128,10 +163,65 @@ namespace HandRecording
             };
 
             _state = RecordState.Stop;
+            RecordingStateChanged?.Invoke(_state);
 
-            Debug.Log(string.Format("Recording stopped. Time:{0}, Frames:{1}", ret.duration, ret.frames.Length));
+            var saved = JsonManager.ExportHandRecordingToJSON(ret, out _lastSavedRecordingPath);
+            if (saved)
+            {
+                Debug.Log($"Recording saved to {_lastSavedRecordingPath}");
+            }
+            else
+            {
+                Debug.LogError("Failed to save recording.");
+            }
+
+            _latestRecording = ret;
+            SetStatus("Idle");
+            Debug.Log($"Recording stopped. Time:{ret.duration}, Frames:{ret.frames.Length}");
 
             return ret;
+        }
+
+        public HandRecording LoadLatestRecording()
+        {
+            _latestRecording = JsonManager.LoadLatestRecording();
+            return _latestRecording;
+        }
+
+        private void SetStatus(string message)
+        {
+            _statusMessage = message;
+            if (statusLabel != null)
+            {
+                statusLabel.text = message;
+            }
+            RecordingStatusChanged?.Invoke(message);
+        }
+
+        private void TrySpawnControlPanel()
+        {
+            if (!spawnControlPanel)
+            {
+                return;
+            }
+
+            if (FindObjectOfType<InHeadsetControlPanel>())
+            {
+                return;
+            }
+
+            var panelObject = new GameObject("InHeadsetControlPanel");
+            panelObject.transform.SetParent(transform, false);
+            panelObject.transform.localPosition = controlPanelOffset;
+            panelObject.transform.localRotation = Quaternion.identity;
+
+            _spawnedPanel = panelObject.AddComponent<InHeadsetControlPanel>();
+            var adaptivePlayer = FindObjectOfType<ProgressAdaptivePlayer>();
+            var handAnimationPlayer = adaptivePlayer != null
+                ? adaptivePlayer.GetComponent<HandAnimationPlayer>()
+                : FindObjectOfType<HandAnimationPlayer>();
+
+            _spawnedPanel.Configure(this, handAnimationPlayer, adaptivePlayer);
         }
     }
 }

@@ -1,0 +1,82 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1 &7474952102900702661
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 7437809263829312129}
+  - component: {fileID: 8649697967324177794}
+  - component: {fileID: 5778577878857046318}
+  - component: {fileID: 2033028752967489590}
+  m_Layer: 0
+  m_Name: GhostHandRig
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &7437809263829312129
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7474952102900702661}
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_RootOrder: 0
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &8649697967324177794
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7474952102900702661}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b563d8cd98aa45841b73b4f12b4a9432, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  jointMaterial: {fileID: 2100000, guid: 330be492635534841b596c1164d999ce, type: 2}
+  boneMaterial: {fileID: 2100000, guid: 330be492635534841b596c1164d999ce, type: 2}
+  jointSize: 0.02
+  boneWidth: 0.01
+--- !u!114 &5778577878857046318
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7474952102900702661}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a4d9d31f4a5d4b248a6175dfef90a88f, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  jointMaterial: {fileID: 2100000, guid: 330be492635534841b596c1164d999ce, type: 2}
+  boneMaterial: {fileID: 2100000, guid: 330be492635534841b596c1164d999ce, type: 2}
+  worldOffset: {x: 0, y: 0, z: 0}
+--- !u!114 &2033028752967489590
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7474952102900702661}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6a65d5970c677bc4c9ee0cc4edb1b0ad, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  jsonFileName: handrecording.json
+  playOnStart: 0
+  loopAnimation: 1

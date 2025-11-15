@@ -1,6 +1,7 @@
 using UnityEngine;
 using System;
 using System.IO;
+using System.Linq;
 namespace HandRecording
 {
     /// <summary>
@@ -9,22 +10,53 @@ namespace HandRecording
     public class JsonManager
     {
         /// <summary>
+        /// Overrides the persistent data path (used mainly for tests).
+        /// </summary>
+        public static string PersistentPathOverride { get; set; }
+
+        public static string PersistentDataPath
+        {
+            get
+            {
+                if (!string.IsNullOrEmpty(PersistentPathOverride))
+                {
+                    return PersistentPathOverride;
+                }
+
+                return Application.persistentDataPath;
+            }
+        }
+
+        /// <summary>
         /// Exports HandRecording data to Json and saves on file system.
         /// </summary>
-        /// <returns>Wether the save threw an error.</returns>
+        /// <returns>Whether the save threw an error.</returns>
         public static bool ExportHandRecordingToJSON(HandRecording record)
+        {
+            return ExportHandRecordingToJSON(record, out _);
+        }
+
+        /// <summary>
+        /// Exports HandRecording data to Json and saves on file system.
+        /// </summary>
+        /// <param name="record">Recording payload.</param>
+        /// <param name="destinationPath">Full filesystem path that was written.</param>
+        /// <returns>True when save succeeds.</returns>
+        public static bool ExportHandRecordingToJSON(HandRecording record, out string destinationPath)
         {
             try
             {
                 string json = JsonUtility.ToJson(record);
-
-                string destination = string.Format(@"{0}/HandRecording_{1}.JSON", Application.persistentDataPath, DateTime.Now.ToString("yyyy-MM-dd-hh-mm-ss"));
-                File.WriteAllText(destination, json); //Creates new file or overwrites it otherwise
+                string basePath = PersistentDataPath;
+                Directory.CreateDirectory(basePath);
+                destinationPath = string.Format(@"{0}/HandRecording_{1}.JSON", basePath, DateTime.Now.ToString("yyyy-MM-dd-HH-mm-ss"));
+                File.WriteAllText(destinationPath, json);
                 return true;
             }
             catch (Exception ex)
             {
                 Debug.LogError(ex.Message);
+                destinationPath = null;
                 return false;
             }
         }
@@ -52,6 +84,40 @@ namespace HandRecording
             catch (Exception ex)
             {
                 Debug.LogError(ex.Message);
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Finds the newest recording file written to persistentDataPath and loads it.
+        /// </summary>
+        /// <returns>The latest HandRecording or null if none available.</returns>
+        public static HandRecording LoadLatestRecording()
+        {
+            try
+            {
+                if (!Directory.Exists(PersistentDataPath))
+                {
+                    Debug.LogWarning("No recordings found: persistent data path is missing.");
+                    return null;
+                }
+
+                var files = Directory.GetFiles(PersistentDataPath, "HandRecording_*.JSON");
+                if (files == null || files.Length == 0)
+                {
+                    Debug.LogWarning("No recordings found at " + PersistentDataPath);
+                    return null;
+                }
+
+                string latestPath = files
+                    .OrderBy(f => f)
+                    .Last();
+
+                return ImportHandRecordingToJSON(latestPath);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"Failed to load latest recording: {ex.Message}");
                 return null;
             }
         }
