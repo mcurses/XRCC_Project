@@ -3876,9 +3876,9 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 6a65d5970c677bc4c9ee0cc4edb1b0ad, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  jsonFileName: handrecording.json
   playOnStart: 0
-  loopAnimation: 1
+  loopAnimation: 0
+  autoLoadLatestOnStart: 0
 --- !u!114 &1254058315
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -3891,8 +3891,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: a4d9d31f4a5d4b248a6175dfef90a88f, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  jointMaterial: {fileID: 0}
-  boneMaterial: {fileID: 0}
+  jointMaterial: {fileID: 2100000, guid: 330be492635534841b596c1164d999ce, type: 2}
+  boneMaterial: {fileID: 2100000, guid: 330be492635534841b596c1164d999ce, type: 2}
   worldOffset: {x: 0, y: 0, z: 0}
 --- !u!114 &1254058316
 MonoBehaviour:
@@ -3906,8 +3906,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: b563d8cd98aa45841b73b4f12b4a9432, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  jointMaterial: {fileID: 0}
-  boneMaterial: {fileID: 0}
+  jointMaterial: {fileID: 2100000, guid: 330be492635534841b596c1164d999ce, type: 2}
+  boneMaterial: {fileID: 2100000, guid: 330be492635534841b596c1164d999ce, type: 2}
   jointSize: 0.02
   boneWidth: 0.01
 --- !u!114 &1254058317

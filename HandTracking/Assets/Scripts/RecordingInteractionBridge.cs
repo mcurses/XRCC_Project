@@ -19,6 +19,8 @@ namespace XRCC.UI
 
         public void HandleStartRecording()
         {
+            Debug.Log("RecordingInteractionBridge: HandleStartRecording called");
+
             if (recordingController == null)
             {
                 Debug.LogWarning("RecordingInteractionBridge: No HandRecordingController assigned.");
@@ -30,6 +32,8 @@ namespace XRCC.UI
 
         public void HandleStopRecording()
         {
+            Debug.Log("RecordingInteractionBridge: HandleStopRecording called");
+
             if (recordingController == null)
             {
                 Debug.LogWarning("RecordingInteractionBridge: No HandRecordingController assigned.");
@@ -41,6 +45,8 @@ namespace XRCC.UI
 
         public void HandleReplayAdaptive()
         {
+            
+            Debug.Log("RecordingInteractionBridge: HandleReplayAdaptive called");
             if (recordingController == null)
             {
                 Debug.LogWarning("RecordingInteractionBridge: No HandRecordingController assigned.");

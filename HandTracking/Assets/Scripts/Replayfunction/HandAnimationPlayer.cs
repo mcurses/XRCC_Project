@@ -2,15 +2,14 @@ using System.Collections;
 using GhostHands;
 using HandRecording;
 using UnityEngine;
-using System.IO;
 
 [RequireComponent(typeof(GhostHandVisualizer))]
 public class HandAnimationPlayer : MonoBehaviour
 {
     [Header("Animation Settings")]
-    [SerializeField] private string jsonFileName = "handrecording.json";
     [SerializeField] private bool playOnStart = false;
     [SerializeField] private bool loopAnimation = true;
+    [SerializeField] private bool autoLoadLatestOnStart = false;
 
     private HandRecording.HandRecording recording;
     private GhostHandVisualizer ghostVisualizer;
@@ -24,7 +23,10 @@ public class HandAnimationPlayer : MonoBehaviour
 
     void Start()
     {
-        LoadAnimationData();
+        if (recording == null && autoLoadLatestOnStart)
+        {
+            LoadLatestRecordingFromDisk();
+        }
 
         if (playOnStart && recording != null)
         {
@@ -32,32 +34,21 @@ public class HandAnimationPlayer : MonoBehaviour
         }
     }
 
-    public void LoadAnimationData()
+    /// <summary>
+    /// Attempts to load the latest saved recording from disk.
+    /// </summary>
+    public bool LoadLatestRecordingFromDisk()
     {
-        string filePath = Path.Combine(JsonManager.PersistentDataPath, jsonFileName);
-
-        if (!File.Exists(filePath))
+        var loaded = JsonManager.LoadLatestRecording();
+        if (loaded == null)
         {
-            filePath = Path.Combine(Application.streamingAssetsPath, jsonFileName);
+            Debug.LogWarning("HandAnimationPlayer: No recordings found on disk.");
+            return false;
         }
 
-        if (File.Exists(filePath))
-        {
-            try
-            {
-                string jsonString = File.ReadAllText(filePath);
-                recording = JsonUtility.FromJson<HandRecording.HandRecording>(jsonString);
-                Debug.Log($"Loaded recording: {recording.frames.Length} frames, duration: {recording.duration}s");
-            }
-            catch (System.Exception e)
-            {
-                Debug.LogError($"Failed to load recording: {e.Message}");
-            }
-        }
-        else
-        {
-            Debug.LogWarning($"Recording file not found: {filePath}");
-        }
+        SetRecording(loaded);
+        Debug.Log($"HandAnimationPlayer: Loaded latest recording ({loaded.frames?.Length ?? 0} frames).");
+        return true;
     }
 
     public void PlayAnimation()
@@ -150,6 +141,14 @@ public class HandAnimationPlayer : MonoBehaviour
 
     public void SetRecording(HandRecording.HandRecording newRecording)
     {
+        if (newRecording == null)
+        {
+            Debug.LogWarning("HandAnimationPlayer: SetRecording called with null.");
+            recording = null;
+            return;
+        }
+
         recording = newRecording;
+        currentTime = 0f;
     }
 }
