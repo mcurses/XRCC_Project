@@ -100,3 +100,6 @@ InitTestScene*.unity*
 
 **/.DS_Store
 HandTracking/Assets/Samples
+!Tests/AdaptivePlayback.CoreTests/AdaptivePlayback.CoreTests.csproj
+Tests/AdaptivePlayback.CoreTests/bin/
+Tests/AdaptivePlayback.CoreTests/obj/

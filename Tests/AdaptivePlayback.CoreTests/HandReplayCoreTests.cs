@@ -3,7 +3,7 @@ using NUnit.Framework;
 using Playback;
 using UnityEngine;
 
-namespace Tests.AdaptivePlayback
+namespace AdaptivePlayback.CoreTests
 {
     public class HandReplayCoreTests
     {
@@ -69,7 +69,7 @@ namespace Tests.AdaptivePlayback
 
             int stayCount = 0;
             int unalignedCount = 0;
-            Vector3 farPoint = frames[50].wrist + new Vector3(0.5f, 0f, 0f);
+            Vector3 farPoint = frames[50].wrist + new Vector3(0f, 0.5f, 0f);
             for (int step = 0; step < 50; step++)
             {
                 int index = core.Step(farPoint, null, DefaultDeltaTime);
@@ -99,7 +99,7 @@ namespace Tests.AdaptivePlayback
                 core.Step(frames[i].wrist, null, DefaultDeltaTime);
             }
 
-            Vector3 farPoint = frames[10].wrist + new Vector3(0.5f, 0f, 0f);
+            Vector3 farPoint = frames[10].wrist + new Vector3(0f, 0.5f, 0f);
             for (int step = 0; step < 30; step++)
             {
                 core.Step(farPoint, null, DefaultDeltaTime);

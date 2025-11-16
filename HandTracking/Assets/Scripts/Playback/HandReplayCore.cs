@@ -130,7 +130,7 @@ namespace Playback
             return Mathf.InverseLerp(minProjection, maxProjection, projection);
         }
 
-        public int Step(Vector3 liveWrist, Vector3[] liveRelativeJoints, float deltaTime)
+        public int Step(Vector3 liveWrist, Vector3[]? liveRelativeJoints, float deltaTime)
         {
             LastTargetIndexFromProgress = -1;
             LastRefinedTargetIndex = -1;
@@ -168,7 +168,7 @@ namespace Playback
             return CurrentFrameIndex;
         }
 
-        private int ComputeTargetIndex(float normalizedProgress, bool hasLivePose, Vector3 liveWrist, Vector3[] liveRelative)
+        private int ComputeTargetIndex(float normalizedProgress, bool hasLivePose, Vector3 liveWrist, Vector3[]? liveRelative)
         {
             int progressIndex = FindClosestProgressIndex(normalizedProgress);
             LastTargetIndexFromProgress = progressIndex;
@@ -184,10 +184,10 @@ namespace Playback
                 return progressIndex;
             }
 
-            return FindBestIndexNearProgressTarget(progressIndex, normalizedProgress, hasLivePose, liveWrist, liveRelative);
+            return FindBestIndexNearProgressTarget(progressIndex, hasLivePose, liveWrist, liveRelative);
         }
 
-        private int FindBestIndexNearProgressTarget(int targetIndex, float normalizedProgress, bool hasLivePose, Vector3 liveWrist, Vector3[] liveRelative)
+        private int FindBestIndexNearProgressTarget(int targetIndex, bool hasLivePose, Vector3 liveWrist, Vector3[]? liveRelative)
         {
             int lastIndex = frames.Length - 1;
             int windowRadius = Mathf.Max(1, config.maxPoseFrameWindow);
@@ -199,11 +199,17 @@ namespace Playback
 
             for (int i = windowMin; i <= windowMax; i++)
             {
-                float score = config.wristWeight * Mathf.Abs(frames[i].progress01 - normalizedProgress);
-
-                if (hasLivePose)
+                float wristDistance = Vector3.Distance(frames[i].wrist, liveWrist);
+                if (wristDistance <= config.lockPosThreshold)
                 {
-                    score += ComputePoseDistance(liveWrist, liveRelative, frames[i]);
+                    return i;
+                }
+
+                float score = config.wristWeight * wristDistance;
+
+                if (hasLivePose && liveRelative != null)
+                {
+                    score += config.poseWeight * ComputePoseDistance(liveRelative, frames[i]);
                 }
 
                 if (score < bestScore)
@@ -216,7 +222,7 @@ namespace Playback
             return bestIndex;
         }
 
-        private float ComputeAlignmentError(int frameIndex, Vector3 liveWrist, bool hasLivePose, Vector3[] liveRelative)
+        private float ComputeAlignmentError(int frameIndex, Vector3 liveWrist, bool hasLivePose, Vector3[]? liveRelative)
         {
             if (frameIndex < 0 || frameIndex >= frames.Length)
             {
@@ -226,17 +232,17 @@ namespace Playback
             float positionalError = Vector3.Distance(frames[frameIndex].wrist, liveWrist);
             float poseError = 0f;
 
-            if (config.alignmentPoseWeight > 0f && hasLivePose)
+            if (config.alignmentPoseWeight > 0f && hasLivePose && liveRelative != null)
             {
-                poseError = ComputePoseDistance(liveWrist, liveRelative, frames[frameIndex]);
+                poseError = ComputePoseDistance(liveRelative, frames[frameIndex]);
             }
 
             return (config.alignmentPositionWeight * positionalError) + (config.alignmentPoseWeight * poseError);
         }
 
-        private float ComputePoseDistance(Vector3 liveWrist, Vector3[] liveRelative, FrameMeta reference)
+        private float ComputePoseDistance(Vector3[]? liveRelative, FrameMeta reference)
         {
-            float distance = config.wristWeight * (liveWrist - reference.wrist).sqrMagnitude;
+            float distance = 0f;
 
             if (reference.relativeJoints == null || liveRelative == null)
             {
@@ -246,7 +252,7 @@ namespace Playback
             int jointCount = Mathf.Min(reference.relativeJoints.Length, liveRelative.Length);
             for (int i = 0; i < jointCount; i++)
             {
-                distance += config.poseWeight * (liveRelative[i] - reference.relativeJoints[i]).sqrMagnitude;
+                distance += (liveRelative[i] - reference.relativeJoints[i]).sqrMagnitude;
             }
 
             return distance;
@@ -294,6 +300,11 @@ namespace Playback
                 return targetIndex;
             }
 
+            if (alignmentError <= config.lockPosThreshold)
+            {
+                return targetIndex;
+            }
+
             bool isAligned = state == AlignmentState.Aligned;
             int maxStepAligned = Mathf.Max(1, config.maxFrameStepAligned);
             int maxStepUnaligned = Mathf.Max(1, config.maxFrameStepUnaligned);
@@ -334,7 +345,7 @@ namespace Playback
             return Mathf.Clamp(CurrentFrameIndex + desiredDelta, 0, lastIndex);
         }
 
-        private int FindClosestByPose(Vector3 liveWrist, Vector3[] liveRelative, int currentIndex)
+        private int FindClosestByPose(Vector3 liveWrist, Vector3[]? liveRelative, int currentIndex)
         {
             if (!hasPoseData || liveRelative == null || liveRelative.Length == 0)
             {
@@ -351,7 +362,7 @@ namespace Playback
 
             for (int i = startIndex; i <= endIndex; i++)
             {
-                float distance = ComputePoseDistance(liveWrist, liveRelative, frames[i]);
+                float distance = ComputePoseDistance(liveRelative, frames[i]);
                 if (distance < bestDistance)
                 {
                     bestDistance = distance;
@@ -370,7 +381,7 @@ namespace Playback
 
             int startIndex;
             int endIndex;
-            if (CurrentFrameIndex < 0)
+            if (CurrentFrameIndex < 0 || state == AlignmentState.Unaligned)
             {
                 startIndex = 0;
                 endIndex = lastIndex;

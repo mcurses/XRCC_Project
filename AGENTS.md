@@ -2,14 +2,10 @@
 
 ## Testing
 
-- Adaptive playback logic now lives in the pure C# core `HandTracking/Assets/Scripts/Playback/HandReplayCore.cs` with synthetic tests in `HandTracking/Assets/Tests/AdaptivePlayback/`.
-- Close any open Unity Editor sessions for this project before running tests; the batch runner refuses to start if the project is already open.
-- Run the edit-mode tests from the repo root with:
+- The adaptive playback logic lives in the pure C# core `HandTracking/Assets/Scripts/Playback/HandReplayCore.cs`, and the unit tests reside in `Tests/AdaptivePlayback.CoreTests/`.
+- Tests run entirely outside Unity via `dotnet test`. From the repo root:
   ```
-  /Applications/Unity/Hub/Editor/6000.0.62f1/Unity.app/Contents/MacOS/Unity \
-    -batchmode -projectPath HandTracking \
-    -runTests -testPlatform editmode \
-    -testResults HandTracking/TestResults.xml -logFile -
+  dotnet test Tests/AdaptivePlayback.CoreTests/AdaptivePlayback.CoreTests.csproj
   ```
-- Alternatively, open the Unity Test Runner (Window ▶ General ▶ Test Runner) and execute the `AdaptivePlayback.Tests` suite.
-- Test results are written to `HandTracking/TestResults.xml` when running via CLI; inspect this file if automation fails.
+- The test project links against `HandReplayCore.cs` directly and references Unity’s `UnityEngine.CoreModule.dll` from the installed editor (`/Applications/Unity/Hub/Editor/6000.0.62f1/...`). Update the `HintPath` in the `.csproj` if the Unity version/path changes.
+- Because the tests use only synthetic data and the pure core, no scene/GameObject setup is necessary. Add more cases by extending `HandReplayCoreTests.cs`.
