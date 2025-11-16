@@ -19,6 +19,7 @@ namespace Playback
         [Header("Settings")]
         [SerializeField] private bool preferRightHand = true;
         [SerializeField] private bool logDebug;
+        [SerializeField] private int maxFrameStepPerUpdate = 3;
 
         private HandRecording.HandRecording recording;
         private float[] frameProgress;
@@ -168,17 +169,30 @@ namespace Playback
             return Mathf.InverseLerp(minProjection, maxProjection, projection);
         }
 
-        private int FindClosestFrameIndex(float normalizedProgress)
+        private int FindClosestFrameIndex(float normalizedProgress, int currentIndex)
         {
             if (frameProgress == null || frameProgress.Length == 0)
             {
                 return -1;
             }
 
-            var bestIndex = 0;
+            var bestIndex = Mathf.Clamp(currentIndex, 0, frameProgress.Length - 1);
             var bestDistance = float.MaxValue;
+            int startIndex;
+            int endIndex;
 
-            for (int i = 0; i < frameProgress.Length; i++)
+            if (currentIndex < 0)
+            {
+                startIndex = 0;
+                endIndex = frameProgress.Length - 1;
+            }
+            else
+            {
+                startIndex = Mathf.Max(0, currentIndex - maxFrameStepPerUpdate);
+                endIndex = Mathf.Min(frameProgress.Length - 1, currentIndex + maxFrameStepPerUpdate);
+            }
+
+            for (int i = startIndex; i <= endIndex; i++)
             {
                 var diff = Mathf.Abs(frameProgress[i] - normalizedProgress);
                 if (diff < bestDistance)
@@ -271,7 +285,7 @@ namespace Playback
             }
 
             var normalizedProgress = NormalizeProjection(ProjectOntoAxis(worldPosition));
-            return FindClosestFrameIndex(normalizedProgress);
+            return FindClosestFrameIndex(normalizedProgress, currentFrameIndex);
         }
 
         public void SetHandPoseProvider(IHandPoseProvider provider)
