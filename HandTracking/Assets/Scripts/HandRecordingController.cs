@@ -16,7 +16,7 @@ namespace HandRecording
         [SerializeField] private float preRecordCountdown = 3f;
         [SerializeField] private float maxRecordDuration = 10f;
         [SerializeField] private TextMeshProUGUI statusLabel;
-        private bool spawnControlPanel = true;
+        private bool spawnControlPanel = false;
         private Vector3 controlPanelOffset = new Vector3(0f, 1.35f, 0.8f);
 
         private HandVisualizer _handVisualizer;
@@ -146,6 +146,16 @@ namespace HandRecording
             _record = new List<HandFrame>();
             _playTime = 0f;
             SetStatus($"Recording in {_prerecordTime:0.0}s");
+        }
+        
+        public void FinishRecording()
+        {
+            if (_state != RecordState.Record)
+            {
+                return;
+            }
+
+            StopRecording();
         }
 
         public HandRecording StopRecording()
