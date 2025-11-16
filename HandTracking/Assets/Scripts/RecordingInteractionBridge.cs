@@ -62,6 +62,7 @@ namespace XRCC.UI
             if (animationPlayer != null)
             {
                 animationPlayer.SetRecording(recording);
+                animationPlayer.SetFrameIndex(0);
             }
             else
             {
@@ -87,20 +88,12 @@ namespace XRCC.UI
 
             if (animationPlayer == null)
             {
-                animationPlayer = GetComponentInChildren<HandAnimationPlayer>();
-                if (animationPlayer == null)
-                {
-                    animationPlayer = GetComponent<HandAnimationPlayer>();
-                }
+                animationPlayer = GetComponent<HandAnimationPlayer>() ?? GetComponentInChildren<HandAnimationPlayer>();
             }
 
             if (adaptivePlayer == null)
             {
-                adaptivePlayer = GetComponentInChildren<ProgressAdaptivePlayer>();
-                if (adaptivePlayer == null)
-                {
-                    adaptivePlayer = GetComponent<ProgressAdaptivePlayer>();
-                }
+                adaptivePlayer = GetComponent<ProgressAdaptivePlayer>() ?? GetComponentInChildren<ProgressAdaptivePlayer>();
             }
         }
     }

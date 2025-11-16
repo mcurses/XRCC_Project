@@ -854,18 +854,18 @@ PrefabInstance:
     - target: {fileID: 5824888959244177867, guid: 4bf459842f45eb648a8e314fa01c55b6, type: 3}
       propertyPath: _whenSelect.m_PersistentCalls.m_Calls.Array.data[1].m_Target
       value: 
-      objectReference: {fileID: 1254058317}
+      objectReference: {fileID: 1254058321}
     - target: {fileID: 5824888959244177867, guid: 4bf459842f45eb648a8e314fa01c55b6, type: 3}
       propertyPath: _whenSelect.m_PersistentCalls.m_Calls.Array.data[1].m_CallState
       value: 2
       objectReference: {fileID: 0}
     - target: {fileID: 5824888959244177867, guid: 4bf459842f45eb648a8e314fa01c55b6, type: 3}
       propertyPath: _whenSelect.m_PersistentCalls.m_Calls.Array.data[1].m_MethodName
-      value: FinishRecording
+      value: HandleStopRecording
       objectReference: {fileID: 0}
     - target: {fileID: 5824888959244177867, guid: 4bf459842f45eb648a8e314fa01c55b6, type: 3}
       propertyPath: _whenSelect.m_PersistentCalls.m_Calls.Array.data[1].m_TargetAssemblyTypeName
-      value: HandRecording.HandRecordingController, Assembly-CSharp
+      value: XRCC.UI.RecordingInteractionBridge, Assembly-CSharp
       objectReference: {fileID: 0}
     - target: {fileID: 5824888959244177867, guid: 4bf459842f45eb648a8e314fa01c55b6, type: 3}
       propertyPath: _whenSelect.m_PersistentCalls.m_Calls.Array.data[1].m_Arguments.m_ObjectArgumentAssemblyTypeName
@@ -3526,13 +3526,13 @@ MonoBehaviour:
           m_StringArgument: 
           m_BoolArgument: 0
         m_CallState: 2
-      - m_Target: {fileID: 1254058312}
-        m_TargetAssemblyTypeName: Oculus.Interaction.AudioTrigger, Oculus.Interaction.Samples
-        m_MethodName: 
+      - m_Target: {fileID: 1254058321}
+        m_TargetAssemblyTypeName: XRCC.UI.RecordingInteractionBridge, Assembly-CSharp
+        m_MethodName: HandleReplayAdaptive
         m_Mode: 1
         m_Arguments:
           m_ObjectArgument: {fileID: 0}
-          m_ObjectArgumentAssemblyTypeName: 
+          m_ObjectArgumentAssemblyTypeName: UnityEngine.Object, UnityEngine
           m_IntArgument: 0
           m_FloatArgument: 0
           m_StringArgument: 
@@ -3839,6 +3839,7 @@ GameObject:
   - component: {fileID: 1254058314}
   - component: {fileID: 1254058313}
   - component: {fileID: 1254058320}
+  - component: {fileID: 1254058321}
   m_Layer: 0
   m_Name: HandRecordingController
   m_TagString: Untagged
@@ -3978,6 +3979,22 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   leftHand: {fileID: 1882814348}
   rightHand: {fileID: 930102733}
+--- !u!114 &1254058321
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1254058312}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ae9d3658d57a24237936f60a8290ecc3, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  recordingController: {fileID: 1254058317}
+  animationPlayer: {fileID: 1254058314}
+  adaptivePlayer: {fileID: 1254058313}
+  loadLatestOnReplayIfNoneCached: 1
 --- !u!1 &1441243104
 GameObject:
   m_ObjectHideFlags: 0
@@ -4770,9 +4787,9 @@ MonoBehaviour:
           m_StringArgument: 
           m_BoolArgument: 0
         m_CallState: 2
-      - m_Target: {fileID: 1254058317}
-        m_TargetAssemblyTypeName: HandRecording.HandRecordingController, Assembly-CSharp
-        m_MethodName: StartRecording
+      - m_Target: {fileID: 1254058321}
+        m_TargetAssemblyTypeName: XRCC.UI.RecordingInteractionBridge, Assembly-CSharp
+        m_MethodName: HandleStartRecording
         m_Mode: 1
         m_Arguments:
           m_ObjectArgument: {fileID: 0}
