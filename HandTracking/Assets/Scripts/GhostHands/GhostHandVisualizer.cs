@@ -116,11 +116,11 @@ namespace GhostHands
             EnsurePreviewLayers(forwardCount, backwardCount);
 
             int lastIndex = recording.frames.Length - 1;
+            forwardCount = Mathf.Min(forwardCount, _forwardLeftLayers.Count);
+            backwardCount = Mathf.Min(backwardCount, _backwardLeftLayers.Count);
 
             for (int layer = 0; layer < forwardCount; layer++)
             {
-                SetPreviewLayerActive(_forwardLeftLayers[layer], _forwardRightLayers[layer], true);
-
                 int idx = Mathf.Clamp(forwardIndices[layer], 0, lastIndex);
                 var frame = recording.frames[idx];
                 if (frame == null)
@@ -130,17 +130,24 @@ namespace GhostHands
 
                 ApplyJointData(frame.left, _forwardLeftLayers[layer]);
                 ApplyJointData(frame.right, _forwardRightLayers[layer]);
+                SetPreviewLayerActive(
+                    layer < _forwardLayerParents.Count ? _forwardLayerParents[layer] : null,
+                    _forwardLeftLayers[layer],
+                    _forwardRightLayers[layer],
+                    true);
             }
 
             for (int layer = forwardCount; layer < _forwardLeftLayers.Count; layer++)
             {
-                SetPreviewLayerActive(_forwardLeftLayers[layer], _forwardRightLayers[layer], false);
+                SetPreviewLayerActive(
+                    layer < _forwardLayerParents.Count ? _forwardLayerParents[layer] : null,
+                    _forwardLeftLayers[layer],
+                    _forwardRightLayers[layer],
+                    false);
             }
 
             for (int layer = 0; layer < backwardCount; layer++)
             {
-                SetPreviewLayerActive(_backwardLeftLayers[layer], _backwardRightLayers[layer], true);
-
                 int idx = Mathf.Clamp(backwardIndices[layer], 0, lastIndex);
                 var frame = recording.frames[idx];
                 if (frame == null)
@@ -150,11 +157,20 @@ namespace GhostHands
 
                 ApplyJointData(frame.left, _backwardLeftLayers[layer]);
                 ApplyJointData(frame.right, _backwardRightLayers[layer]);
+                SetPreviewLayerActive(
+                    layer < _backwardLayerParents.Count ? _backwardLayerParents[layer] : null,
+                    _backwardLeftLayers[layer],
+                    _backwardRightLayers[layer],
+                    true);
             }
 
             for (int layer = backwardCount; layer < _backwardLeftLayers.Count; layer++)
             {
-                SetPreviewLayerActive(_backwardLeftLayers[layer], _backwardRightLayers[layer], false);
+                SetPreviewLayerActive(
+                    layer < _backwardLayerParents.Count ? _backwardLayerParents[layer] : null,
+                    _backwardLeftLayers[layer],
+                    _backwardRightLayers[layer],
+                    false);
             }
         }
 
@@ -162,12 +178,20 @@ namespace GhostHands
         {
             for (int i = 0; i < _forwardLeftLayers.Count; i++)
             {
-                SetPreviewLayerActive(_forwardLeftLayers[i], _forwardRightLayers[i], false);
+                SetPreviewLayerActive(
+                    i < _forwardLayerParents.Count ? _forwardLayerParents[i] : null,
+                    _forwardLeftLayers[i],
+                    _forwardRightLayers[i],
+                    false);
             }
 
             for (int i = 0; i < _backwardLeftLayers.Count; i++)
             {
-                SetPreviewLayerActive(_backwardLeftLayers[i], _backwardRightLayers[i], false);
+                SetPreviewLayerActive(
+                    i < _backwardLayerParents.Count ? _backwardLayerParents[i] : null,
+                    _backwardLeftLayers[i],
+                    _backwardRightLayers[i],
+                    false);
             }
         }
 
@@ -203,113 +227,192 @@ namespace GhostHands
 
             while (_forwardLeftLayers.Count < requiredForwardLayers)
             {
+                int layerIndex = _forwardLeftLayers.Count;
                 CreatePreviewLayer(
-                    $"ForwardPreview_Layer{_forwardLeftLayers.Count}",
-                    forwardPreviewMaterial != null ? forwardPreviewMaterial : _handModelCreator.jointMaterial,
+                    $"ForwardPreview_Layer{layerIndex}",
+                    forwardPreviewMaterial != null ? forwardPreviewMaterial : _handModelCreator.boneMaterial,
                     forwardPreviewJointScale,
+                    forwardPreviewBoneWidthScale,
+                    CalculateForwardAlpha(layerIndex),
                     out var leftDict,
-                    out var rightDict);
+                    out var rightDict,
+                    out var layerParent);
                 _forwardLeftLayers.Add(leftDict);
                 _forwardRightLayers.Add(rightDict);
+                _forwardLayerParents.Add(layerParent);
             }
 
             while (_backwardLeftLayers.Count < requiredBackwardLayers)
             {
+                int layerIndex = _backwardLeftLayers.Count;
                 CreatePreviewLayer(
-                    $"BackwardPreview_Layer{_backwardLeftLayers.Count}",
-                    backwardPreviewMaterial != null ? backwardPreviewMaterial : _handModelCreator.jointMaterial,
+                    $"BackwardPreview_Layer{layerIndex}",
+                    backwardPreviewMaterial != null ? backwardPreviewMaterial : _handModelCreator.boneMaterial,
                     backwardPreviewJointScale,
+                    backwardPreviewBoneWidthScale,
+                    CalculateBackwardAlpha(layerIndex),
                     out var leftDict,
-                    out var rightDict);
+                    out var rightDict,
+                    out var layerParent);
                 _backwardLeftLayers.Add(leftDict);
                 _backwardRightLayers.Add(rightDict);
+                _backwardLayerParents.Add(layerParent);
             }
+        }
+
+        private float CalculateForwardAlpha(int layerIndex)
+        {
+            if (maxPreviewLayers <= 1)
+            {
+                return forwardPreviewMaxAlpha;
+            }
+
+            float t = Mathf.Clamp01(layerIndex / (float)(maxPreviewLayers - 1));
+            return Mathf.Lerp(forwardPreviewMaxAlpha, forwardPreviewMinAlpha, t);
+        }
+
+        private float CalculateBackwardAlpha(int layerIndex)
+        {
+            if (maxPreviewLayers <= 1)
+            {
+                return backwardPreviewMaxAlpha;
+            }
+
+            float t = Mathf.Clamp01(layerIndex / (float)(maxPreviewLayers - 1));
+            return Mathf.Lerp(backwardPreviewMaxAlpha, backwardPreviewMinAlpha, t);
         }
 
         private void CreatePreviewLayer(
             string layerName,
-            Material jointMaterialOverride,
-            float scaleFactor,
+            Material boneMaterialOverride,
+            float jointScaleFactor,
+            float boneWidthScale,
+            float alpha,
             out Dictionary<string, Transform> leftDict,
-            out Dictionary<string, Transform> rightDict)
+            out Dictionary<string, Transform> rightDict,
+            out GameObject layerParent)
         {
             leftDict = new Dictionary<string, Transform>();
             rightDict = new Dictionary<string, Transform>();
+            layerParent = new GameObject(layerName);
+            layerParent.transform.SetParent(transform, false);
 
-            if (_handModelCreator == null)
+            CreatePreviewJointsForHand(layerParent.transform, _leftHandJoints, jointScaleFactor, leftDict, true);
+            CreatePreviewJointsForHand(layerParent.transform, _rightHandJoints, jointScaleFactor, rightDict, false);
+
+            CreatePreviewBonesForHand(layerParent.transform, leftDict, boneMaterialOverride, alpha, boneWidthScale, true);
+            CreatePreviewBonesForHand(layerParent.transform, rightDict, boneMaterialOverride, alpha, boneWidthScale, false);
+
+            layerParent.SetActive(false);
+        }
+
+        private void CreatePreviewJointsForHand(
+            Transform parent,
+            Dictionary<string, Transform> sourceJoints,
+            float scaleFactor,
+            Dictionary<string, Transform> destination,
+            bool isLeft)
+        {
+            foreach (var kvp in sourceJoints)
             {
-                Debug.LogWarning("GhostHandVisualizer: cannot create preview layer without HandModelCreator.");
+                var joint = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                joint.name = $"{(isLeft ? "Left" : "Right")}_{parent.name}_{kvp.Key}";
+                joint.transform.SetParent(parent, false);
+                joint.transform.localScale = Vector3.one * _handModelCreator.jointSize * scaleFactor;
+
+                var renderer = joint.GetComponent<Renderer>();
+                if (renderer != null)
+                {
+                    renderer.enabled = false;
+                }
+
+                var collider = joint.GetComponent<Collider>();
+                if (collider != null)
+                {
+                    Destroy(collider);
+                }
+
+                destination[kvp.Key] = joint.transform;
+            }
+        }
+
+        private void CreatePreviewBonesForHand(
+            Transform parent,
+            Dictionary<string, Transform> joints,
+            Material boneMaterialOverride,
+            float alpha,
+            float boneWidthScale,
+            bool isLeft)
+        {
+            if (joints == null)
+            {
                 return;
             }
 
-            var layerParent = new GameObject(layerName);
-            layerParent.transform.SetParent(transform, false);
-
-            foreach (var kvp in _leftHandJoints)
+            foreach (var (parentName, childName) in HandModelCreator.BonePairs)
             {
-                var jointName = kvp.Key;
-                var leftJoint = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-                leftJoint.name = $"Left_{layerName}_{jointName}";
-                leftJoint.transform.SetParent(layerParent.transform, false);
-                leftJoint.transform.localScale = Vector3.one * _handModelCreator.jointSize * scaleFactor;
+                if (!joints.TryGetValue(parentName, out var startJoint) ||
+                    !joints.TryGetValue(childName, out var endJoint))
+                {
+                    continue;
+                }
 
-                var renderer = leftJoint.GetComponent<Renderer>();
+                var bone = GameObject.CreatePrimitive(PrimitiveType.Capsule);
+                bone.name = $"{(isLeft ? "Left" : "Right")}_{parent.name}_{parentName}_to_{childName}_PreviewBone";
+                bone.transform.SetParent(parent, false);
+
+                var renderer = bone.GetComponent<Renderer>();
                 if (renderer != null)
                 {
-                    if (jointMaterialOverride != null)
+                    Material assignedMaterial = null;
+                    if (boneMaterialOverride != null)
                     {
-                        renderer.material = jointMaterialOverride;
+                        assignedMaterial = new Material(boneMaterialOverride);
+                        renderer.material = assignedMaterial;
                     }
-                    else if (_handModelCreator.jointMaterial != null)
+                    else if (_handModelCreator.boneMaterial != null)
                     {
-                        renderer.material = _handModelCreator.jointMaterial;
+                        assignedMaterial = new Material(_handModelCreator.boneMaterial);
+                        renderer.material = assignedMaterial;
+                    }
+                    else
+                    {
+                        assignedMaterial = renderer.material;
+                    }
+
+                    if (assignedMaterial != null)
+                    {
+                        var color = assignedMaterial.color;
+                        color.a = Mathf.Clamp01(alpha);
+                        assignedMaterial.color = color;
                     }
                 }
 
-                var collider = leftJoint.GetComponent<Collider>();
+                var collider = bone.GetComponent<Collider>();
                 if (collider != null)
                 {
                     Destroy(collider);
                 }
 
-                leftDict[jointName] = leftJoint.transform;
+                var connector = bone.AddComponent<BoneConnector>();
+                connector.startJoint = startJoint;
+                connector.endJoint = endJoint;
+                connector.boneWidth = _handModelCreator.boneWidth * boneWidthScale;
             }
-
-            foreach (var kvp in _rightHandJoints)
-            {
-                var jointName = kvp.Key;
-                var rightJoint = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-                rightJoint.name = $"Right_{layerName}_{jointName}";
-                rightJoint.transform.SetParent(layerParent.transform, false);
-                rightJoint.transform.localScale = Vector3.one * _handModelCreator.jointSize * scaleFactor;
-
-                var renderer = rightJoint.GetComponent<Renderer>();
-                if (renderer != null)
-                {
-                    if (jointMaterialOverride != null)
-                    {
-                        renderer.material = jointMaterialOverride;
-                    }
-                    else if (_handModelCreator.jointMaterial != null)
-                    {
-                        renderer.material = _handModelCreator.jointMaterial;
-                    }
-                }
-
-                var collider = rightJoint.GetComponent<Collider>();
-                if (collider != null)
-                {
-                    Destroy(collider);
-                }
-
-                rightDict[jointName] = rightJoint.transform;
-            }
-
-            SetPreviewLayerActive(leftDict, rightDict, false);
         }
 
-        private void SetPreviewLayerActive(Dictionary<string, Transform> leftLayer, Dictionary<string, Transform> rightLayer, bool active)
+        private void SetPreviewLayerActive(
+            GameObject layerParent,
+            Dictionary<string, Transform> leftLayer,
+            Dictionary<string, Transform> rightLayer,
+            bool active)
         {
+            if (layerParent != null)
+            {
+                layerParent.SetActive(active);
+                return;
+            }
+
             if (leftLayer != null)
             {
                 foreach (var joint in leftLayer.Values)

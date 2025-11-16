@@ -4226,11 +4226,17 @@ MonoBehaviour:
   jointMaterial: {fileID: 2100000, guid: 330be492635534841b596c1164d999ce, type: 2}
   boneMaterial: {fileID: 2100000, guid: 330be492635534841b596c1164d999ce, type: 2}
   worldOffset: {x: 0, y: 0, z: 0}
-  forwardPreviewMaterial: {fileID: 0}
-  backwardPreviewMaterial: {fileID: 0}
+  forwardPreviewMaterial: {fileID: 2100000, guid: 437788ff92d50435b99126f4790ee6ae, type: 2}
+  backwardPreviewMaterial: {fileID: 2100000, guid: 9867e0b2d55f54eddac39069ba2fb2c1, type: 2}
   forwardPreviewJointScale: 0.7
   backwardPreviewJointScale: 0.5
   maxPreviewLayers: 4
+  forwardPreviewBoneWidthScale: 0.6
+  backwardPreviewBoneWidthScale: 0.4
+  forwardPreviewMaxAlpha: 1
+  forwardPreviewMinAlpha: 0.25
+  backwardPreviewMaxAlpha: 0.35
+  backwardPreviewMinAlpha: 0.1
 --- !u!114 &1254058316
 MonoBehaviour:
   m_ObjectHideFlags: 0
