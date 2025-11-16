@@ -21,7 +21,7 @@ EditorBuildSettings:
     path: Assets/NewMR.unity
     guid: b6e6081245d364c1ab1e633b247b808d
   - enabled: 1
-    path: Assets/NewMR2.unity
+    path: Assets/Scenes/NewMR2.unity
     guid: 9553354a2e4dd40218bbb05d89c00dcc
   - enabled: 0
     path: "Assets/Samples/Meta XR Interaction \u200BSDK/81.0.0/Example Scenes/PokeExamples.unity"
