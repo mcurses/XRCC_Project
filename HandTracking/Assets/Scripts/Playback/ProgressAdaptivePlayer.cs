@@ -20,6 +20,7 @@ namespace Playback
         [SerializeField] private bool preferRightHand = true;
         [SerializeField] private bool logDebug;
         [SerializeField] private int maxFrameStepPerUpdate = 3;
+        [SerializeField] private float minTravelDistanceForPositionDrive = 0.05f;
 
         private HandRecording.HandRecording recording;
         private float[] frameProgress;
@@ -32,6 +33,7 @@ namespace Playback
         private int currentFrameIndex = -1;
         private IHandPoseProvider handPoseProvider;
         private bool providerWarningIssued;
+        private bool usePositionDrive = true;
 
         private const string WristJointName = "HandWristRoot";
 
@@ -119,6 +121,10 @@ namespace Playback
                 initialized = false;
                 return;
             }
+
+            var travel = endPosition - axisOrigin;
+            var travelThreshold = minTravelDistanceForPositionDrive * minTravelDistanceForPositionDrive;
+            usePositionDrive = travel.sqrMagnitude >= travelThreshold;
 
             axisDirection = (endPosition - axisOrigin);
             if (axisDirection.sqrMagnitude < 0.0001f)
@@ -284,6 +290,11 @@ namespace Playback
                 return -1;
             }
 
+            if (!usePositionDrive)
+            {
+                return EvaluateFrameIndexByPose();
+            }
+
             var normalizedProgress = NormalizeProjection(ProjectOntoAxis(worldPosition));
             return FindClosestFrameIndex(normalizedProgress, currentFrameIndex);
         }
@@ -291,6 +302,11 @@ namespace Playback
         public void SetHandPoseProvider(IHandPoseProvider provider)
         {
             handPoseProvider = provider;
+        }
+
+        private int EvaluateFrameIndexByPose()
+        {
+            return -1;
         }
 
         private void CacheHandPoseProvider()
