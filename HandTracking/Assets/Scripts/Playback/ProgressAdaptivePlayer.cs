@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using HandRecording;
 using UnityEngine;
 
@@ -11,6 +12,13 @@ namespace Playback
     [RequireComponent(typeof(HandAnimationPlayer))]
     public class ProgressAdaptivePlayer : MonoBehaviour
     {
+        [Serializable]
+        private struct PoseFeatures
+        {
+            public Vector3 wrist;
+            public Vector3[] relativeJoints;
+        }
+
         [Header("References")]
         [SerializeField] private HandAnimationPlayer handAnimationPlayer;
         [SerializeField] private Transform wristOverride;
@@ -21,6 +29,9 @@ namespace Playback
         [SerializeField] private bool logDebug;
         [SerializeField] private int maxFrameStepPerUpdate = 3;
         [SerializeField] private float minTravelDistanceForPositionDrive = 0.05f;
+        [SerializeField] private float poseWeight = 1.0f;
+        [SerializeField] private float wristWeight = 0.2f;
+        [SerializeField] private int maxPoseFrameWindow = 4;
 
         private HandRecording.HandRecording recording;
         private float[] frameProgress;
@@ -34,6 +45,9 @@ namespace Playback
         private IHandPoseProvider handPoseProvider;
         private bool providerWarningIssued;
         private bool usePositionDrive = true;
+        private PoseFeatures[] frameFeatures;
+        private string[] recordedJointNames;
+        private readonly List<JointData> liveJointBuffer = new();
 
         private const string WristJointName = "HandWristRoot";
 
@@ -83,6 +97,12 @@ namespace Playback
             recordingUsesRightHand = DetermineRecordedHand(recording) ?? preferRightHand;
             currentFrameIndex = -1;
             ComputeProgressValues(recording);
+            if (!initialized)
+            {
+                return;
+            }
+
+            BuildPoseFeatures();
         }
 
         private bool? DetermineRecordedHand(HandRecording.HandRecording rec)
@@ -247,7 +267,7 @@ namespace Playback
             return TryFindJoint(list, WristJointName, out position);
         }
 
-        private bool TryFindJoint(System.Collections.Generic.List<JointData> joints, string jointName, out Vector3 position)
+        private bool TryFindJoint(List<JointData> joints, string jointName, out Vector3 position)
         {
             position = default;
             foreach (var joint in joints)
@@ -292,7 +312,11 @@ namespace Playback
 
             if (!usePositionDrive)
             {
-                return EvaluateFrameIndexByPose();
+                if (BuildLivePoseFeatures(out var livePose))
+                {
+                    return FindClosestByPose(in livePose, currentFrameIndex);
+                }
+                return -1;
             }
 
             var normalizedProgress = NormalizeProjection(ProjectOntoAxis(worldPosition));
@@ -304,9 +328,145 @@ namespace Playback
             handPoseProvider = provider;
         }
 
-        private int EvaluateFrameIndexByPose()
+        private void BuildPoseFeatures()
         {
-            return -1;
+            if (recording == null || recording.frames == null || recording.frames.Length == 0)
+            {
+                frameFeatures = Array.Empty<PoseFeatures>();
+                recordedJointNames = Array.Empty<string>();
+                return;
+            }
+
+            frameFeatures = new PoseFeatures[recording.frames.Length];
+            recordedJointNames = null;
+
+            for (int i = 0; i < recording.frames.Length; i++)
+            {
+                var frame = recording.frames[i];
+                var features = new PoseFeatures();
+                if (!TryGetWristPosition(frame, out features.wrist))
+                {
+                    features.wrist = Vector3.zero;
+                }
+
+                var joints = recordingUsesRightHand ? frame.right : frame.left;
+                if (joints != null && joints.Count > 0)
+                {
+                    if (recordedJointNames == null)
+                    {
+                        recordedJointNames = new string[joints.Count];
+                        for (int j = 0; j < joints.Count; j++)
+                        {
+                            recordedJointNames[j] = joints[j].name;
+                        }
+                    }
+
+                    features.relativeJoints = new Vector3[joints.Count];
+                    for (int j = 0; j < joints.Count; j++)
+                    {
+                        features.relativeJoints[j] = joints[j].position - features.wrist;
+                    }
+                }
+                else
+                {
+                    features.relativeJoints = Array.Empty<Vector3>();
+                }
+
+                frameFeatures[i] = features;
+            }
+
+            if (recordedJointNames == null)
+            {
+                recordedJointNames = Array.Empty<string>();
+                usePositionDrive = true;
+            }
+        }
+
+        private bool BuildLivePoseFeatures(out PoseFeatures livePose)
+        {
+            livePose = default;
+
+            if (handPoseProvider == null || recordedJointNames == null || recordedJointNames.Length == 0)
+            {
+                return false;
+            }
+
+            liveJointBuffer.Clear();
+            var handedness = recordingUsesRightHand ? Handedness.Right : Handedness.Left;
+            if (!handPoseProvider.TryGetHandJoints(handedness, liveJointBuffer))
+            {
+                return false;
+            }
+
+            if (!TryFindJoint(liveJointBuffer, WristJointName, out var wristPos))
+            {
+                return false;
+            }
+
+            livePose.wrist = wristPos;
+            livePose.relativeJoints = new Vector3[recordedJointNames.Length];
+
+            for (int i = 0; i < recordedJointNames.Length; i++)
+            {
+                if (!TryFindJoint(liveJointBuffer, recordedJointNames[i], out var jointPos))
+                {
+                    return false;
+                }
+
+                livePose.relativeJoints[i] = jointPos - wristPos;
+            }
+
+            return true;
+        }
+
+        private float ComputePoseDistance(in PoseFeatures a, in PoseFeatures b)
+        {
+            float distance = 0f;
+            distance += wristWeight * (a.wrist - b.wrist).sqrMagnitude;
+
+            var jointCount = Mathf.Min(a.relativeJoints?.Length ?? 0, b.relativeJoints?.Length ?? 0);
+            for (int i = 0; i < jointCount; i++)
+            {
+                distance += poseWeight * (a.relativeJoints[i] - b.relativeJoints[i]).sqrMagnitude;
+            }
+
+            return distance;
+        }
+
+        private int FindClosestByPose(in PoseFeatures live, int currentIndex)
+        {
+            if (frameFeatures == null || frameFeatures.Length == 0)
+            {
+                return -1;
+            }
+
+            var bestIndex = Mathf.Clamp(currentIndex, 0, frameFeatures.Length - 1);
+            var bestDistance = float.MaxValue;
+
+            int startIndex;
+            int endIndex;
+            if (currentIndex < 0)
+            {
+                startIndex = 0;
+                endIndex = frameFeatures.Length - 1;
+            }
+            else
+            {
+                startIndex = Mathf.Max(0, currentIndex - maxPoseFrameWindow);
+                endIndex = Mathf.Min(frameFeatures.Length - 1, currentIndex + maxPoseFrameWindow);
+            }
+
+            for (int i = startIndex; i <= endIndex; i++)
+            {
+                var distance = ComputePoseDistance(in live, in frameFeatures[i]);
+                if (distance < bestDistance)
+                {
+                    bestDistance = distance;
+                    bestIndex = i;
+                }
+            }
+
+            return bestIndex;
         }
 
         private void CacheHandPoseProvider()
