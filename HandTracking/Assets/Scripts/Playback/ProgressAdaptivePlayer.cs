@@ -12,13 +12,6 @@ namespace Playback
     [RequireComponent(typeof(HandAnimationPlayer))]
     public class ProgressAdaptivePlayer : MonoBehaviour
     {
-        [Serializable]
-        private struct PoseFeatures
-        {
-            public Vector3 wrist;
-            public Vector3[] relativeJoints;
-        }
-
         [Header("References")]
         [SerializeField] private HandAnimationPlayer handAnimationPlayer;
         [SerializeField] private Transform wristOverride;
@@ -47,35 +40,14 @@ namespace Playback
         [SerializeField] private int previewBackwardLayers = 1;
 
         private HandRecording.HandRecording recording;
-        private float[] frameProgress;
-        private Vector3 axisOrigin;
-        private Vector3 axisDirection;
-        private float minProjection;
-        private float maxProjection;
         private bool recordingUsesRightHand;
         private bool initialized;
         private int currentFrameIndex = -1;
         private IHandPoseProvider handPoseProvider;
         private bool providerWarningIssued;
-        private bool usePositionDrive = true;
-        private PoseFeatures[] frameFeatures;
-        private string[] recordedJointNames;
+        private string[] recordedJointNames = Array.Empty<string>();
         private readonly List<JointData> liveJointBuffer = new();
-        private float lastEvaluatedProgress;
-        private int lastTargetIndexFromProgress;
-        private int lastRefinedTargetIndex;
-        private int lastRawEvaluatedIndex;
-        private bool lastEvaluationClamped;
-        private float lastAlignmentError;
-        private enum AlignmentState
-        {
-            Unaligned,
-            Aligned
-        }
-
-        private AlignmentState alignmentState = AlignmentState.Unaligned;
-        private float alignmentStateTime;
-        private int lastAlignedIndex = -1;
+        private HandReplayCore replayCore;
         private float alignedDebugTimer;
 
         private const string WristJointName = "HandWristRoot";
@@ -132,22 +104,57 @@ namespace Playback
             if (recording == null || recording.frames == null || recording.frames.Length == 0)
             {
                 initialized = false;
+                replayCore = null;
                 return;
             }
 
             recordingUsesRightHand = DetermineRecordedHand(recording) ?? preferRightHand;
-            currentFrameIndex = -1;
-            ComputeProgressValues(recording);
-            if (!initialized)
+
+            var progressValues = ComputeProgressValues(recording);
+            if (progressValues == null)
             {
+                initialized = false;
+                replayCore = null;
                 return;
             }
 
-            BuildPoseFeatures();
-            alignmentState = AlignmentState.Unaligned;
-            alignmentStateTime = 0f;
-            lastAlignedIndex = -1;
+            var frameMetadata = BuildFrameMetadata(progressValues);
+            var config = BuildAlignmentConfig();
+
+            try
+            {
+                replayCore = new HandReplayCore(frameMetadata, config);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"Failed to initialize adaptive playback core: {ex.Message}");
+                initialized = false;
+                replayCore = null;
+                return;
+            }
+
+            initialized = true;
+            currentFrameIndex = -1;
             alignedDebugTimer = 0f;
+        }
+
+        private AlignmentConfig BuildAlignmentConfig()
+        {
+            return new AlignmentConfig
+            {
+                lockPosThreshold = lockAlignmentThreshold,
+                unlockPosThreshold = unlockAlignmentThreshold,
+                maxFrameStepPerUpdate = Mathf.Max(1, maxFrameStepPerUpdate),
+                maxFrameStepAligned = Mathf.Max(1, maxFrameStepAligned),
+                maxFrameStepUnaligned = Mathf.Max(1, maxFrameStepUnaligned),
+                maxPoseFrameWindow = Mathf.Max(1, maxPoseFrameWindow),
+                minAlignedTime = minAlignedTime,
+                alignmentPositionWeight = alignmentPositionWeight,
+                alignmentPoseWeight = alignmentPoseWeight,
+                poseWeight = poseWeight,
+                wristWeight = wristWeight,
+                minTravelDistanceForPositionDrive = Mathf.Max(0f, minTravelDistanceForPositionDrive)
+            };
         }
 
         private bool? DetermineRecordedHand(HandRecording.HandRecording rec)
@@ -168,52 +175,44 @@ namespace Playback
             return null;
         }
 
-        private void ComputeProgressValues(HandRecording.HandRecording rec)
+        private float[] ComputeProgressValues(HandRecording.HandRecording rec)
         {
-            frameProgress = new float[rec.frames.Length];
+            var values = new float[rec.frames.Length];
 
-            if (!TryGetWristPosition(rec.frames[0], out axisOrigin))
+            if (!TryGetWristPosition(rec.frames[0], out var axisOrigin))
             {
                 Debug.LogError("Failed to locate wrist in first frame.");
-                initialized = false;
-                return;
+                return null;
             }
 
-            Vector3 endPosition;
-            if (!TryGetWristPosition(rec.frames[rec.frames.Length - 1], out endPosition))
+            if (!TryGetWristPosition(rec.frames[rec.frames.Length - 1], out var endPosition))
             {
                 Debug.LogError("Failed to locate wrist in last frame.");
-                initialized = false;
-                return;
+                return null;
             }
 
-            var travel = endPosition - axisOrigin;
-            var travelThreshold = minTravelDistanceForPositionDrive * minTravelDistanceForPositionDrive;
-            usePositionDrive = travel.sqrMagnitude >= travelThreshold;
-
-            axisDirection = (endPosition - axisOrigin);
+            var axisDirection = endPosition - axisOrigin;
             if (axisDirection.sqrMagnitude < 0.0001f)
             {
                 axisDirection = Vector3.right;
             }
             axisDirection.Normalize();
 
-            minProjection = float.MaxValue;
-            maxProjection = float.MinValue;
+            float minProjection = float.MaxValue;
+            float maxProjection = float.MinValue;
 
             for (int i = 0; i < rec.frames.Length; i++)
             {
-                Vector3 wristPos;
-                if (!TryGetWristPosition(rec.frames[i], out wristPos))
+                if (!TryGetWristPosition(rec.frames[i], out var wristPos))
                 {
-                    frameProgress[i] = i > 0 ? frameProgress[i - 1] : 0f;
+                    values[i] = i > 0 ? values[i - 1] : 0f;
                     continue;
                 }
 
-                float projection = ProjectOntoAxis(wristPos);
+                float projection = Vector3.Dot(wristPos - axisOrigin, axisDirection);
+                values[i] = projection;
                 minProjection = Mathf.Min(minProjection, projection);
                 maxProjection = Mathf.Max(maxProjection, projection);
-                frameProgress[i] = projection;
             }
 
             if (Mathf.Approximately(minProjection, maxProjection))
@@ -221,59 +220,140 @@ namespace Playback
                 maxProjection = minProjection + 0.001f;
             }
 
-            for (int i = 0; i < frameProgress.Length; i++)
+            for (int i = 0; i < values.Length; i++)
             {
-                frameProgress[i] = NormalizeProjection(frameProgress[i]);
+                values[i] = Mathf.InverseLerp(minProjection, maxProjection, values[i]);
             }
 
-            initialized = true;
+            return values;
         }
 
-        private float ProjectOntoAxis(Vector3 position)
+        private FrameMeta[] BuildFrameMetadata(float[] progressValues)
         {
-            var relative = position - axisOrigin;
-            return Vector3.Dot(relative, axisDirection);
+            var metas = new FrameMeta[recording.frames.Length];
+            recordedJointNames = null;
+
+            for (int i = 0; i < recording.frames.Length; i++)
+            {
+                var frame = recording.frames[i];
+                var meta = new FrameMeta
+                {
+                    progress01 = progressValues != null && progressValues.Length > i ? progressValues[i] : 0f
+                };
+
+                if (!TryGetWristPosition(frame, out var wristPos))
+                {
+                    wristPos = Vector3.zero;
+                }
+                meta.wrist = wristPos;
+
+                var joints = recordingUsesRightHand ? frame.right : frame.left;
+                if (joints != null && joints.Count > 0)
+                {
+                    if (recordedJointNames == null)
+                    {
+                        recordedJointNames = new string[joints.Count];
+                        for (int j = 0; j < joints.Count; j++)
+                        {
+                            recordedJointNames[j] = joints[j].name;
+                        }
+                    }
+
+                    meta.relativeJoints = new Vector3[joints.Count];
+                    for (int j = 0; j < joints.Count; j++)
+                    {
+                        meta.relativeJoints[j] = joints[j].position - meta.wrist;
+                    }
+                }
+                else
+                {
+                    meta.relativeJoints = Array.Empty<Vector3>();
+                }
+
+                metas[i] = meta;
+            }
+
+            if (recordedJointNames == null)
+            {
+                recordedJointNames = Array.Empty<string>();
+            }
+
+            return metas;
         }
 
-        private float NormalizeProjection(float projection)
+        private void ApplyFrameForPosition(Vector3 worldPosition)
         {
-            return Mathf.InverseLerp(minProjection, maxProjection, projection);
+            var bestIndex = EvaluateFrameIndex(worldPosition);
+            if (bestIndex >= 0 && bestIndex != currentFrameIndex)
+            {
+                currentFrameIndex = bestIndex;
+                handAnimationPlayer?.SetFrameIndex(currentFrameIndex);
+                UpdatePreviewFrames();
+            }
+
+            if (logDebug && bestIndex >= 0 && replayCore != null)
+            {
+                var clampInfo = replayCore.LastEvaluationClamped
+                    ? $" (clamped from {replayCore.LastRawEvaluatedIndex})"
+                    : string.Empty;
+                Debug.Log(
+                    $"Adaptive [{replayCore.State}] progress {replayCore.LastEvaluatedProgress:F2}, target {replayCore.LastRefinedTargetIndex}, frame {bestIndex}{clampInfo}, err {replayCore.LastAlignmentError:F3}");
+            }
+
+            MaybeLogAlignedProgress(bestIndex);
         }
 
-        private int FindClosestFrameIndex(float normalizedProgress, int currentIndex)
+        public void SetWristOverride(Transform overrideTransform)
         {
-            if (frameProgress == null || frameProgress.Length == 0)
+            wristOverride = overrideTransform;
+        }
+
+        public int EvaluateFrameIndex(Vector3 worldPosition)
+        {
+            if (!initialized || replayCore == null)
             {
                 return -1;
             }
 
-            var bestIndex = Mathf.Clamp(currentIndex, 0, frameProgress.Length - 1);
-            var bestDistance = float.MaxValue;
-            int startIndex;
-            int endIndex;
+            Vector3[] liveRelativeJoints = null;
+            bool hasLivePose = TryBuildLivePoseFeatures(out liveRelativeJoints);
+            return replayCore.Step(worldPosition, hasLivePose ? liveRelativeJoints : null, Time.deltaTime);
+        }
 
-            if (currentIndex < 0)
+        private bool TryBuildLivePoseFeatures(out Vector3[] relativeJoints)
+        {
+            relativeJoints = null;
+
+            if (handPoseProvider == null || recordedJointNames == null || recordedJointNames.Length == 0)
             {
-                startIndex = 0;
-                endIndex = frameProgress.Length - 1;
-            }
-            else
-            {
-                startIndex = Mathf.Max(0, currentIndex - maxFrameStepPerUpdate);
-                endIndex = Mathf.Min(frameProgress.Length - 1, currentIndex + maxFrameStepPerUpdate);
+                return false;
             }
 
-            for (int i = startIndex; i <= endIndex; i++)
+            liveJointBuffer.Clear();
+            var handedness = recordingUsesRightHand ? Handedness.Right : Handedness.Left;
+            if (!handPoseProvider.TryGetHandJoints(handedness, liveJointBuffer))
             {
-                var diff = Mathf.Abs(frameProgress[i] - normalizedProgress);
-                if (diff < bestDistance)
+                return false;
+            }
+
+            if (!TryFindJoint(liveJointBuffer, WristJointName, out var wristPos))
+            {
+                return false;
+            }
+
+            relativeJoints = new Vector3[recordedJointNames.Length];
+
+            for (int i = 0; i < recordedJointNames.Length; i++)
+            {
+                if (!TryFindJoint(liveJointBuffer, recordedJointNames[i], out var jointPos))
                 {
-                    bestDistance = diff;
-                    bestIndex = i;
+                    return false;
                 }
+
+                relativeJoints[i] = jointPos - wristPos;
             }
 
-            return bestIndex;
+            return true;
         }
 
         private bool TryGetLiveWristPosition(out Vector3 position)
@@ -327,78 +407,6 @@ namespace Playback
             return false;
         }
 
-        public void ApplyFrameForPosition(Vector3 worldPosition)
-        {
-            var bestIndex = EvaluateFrameIndex(worldPosition);
-            if (bestIndex >= 0 && bestIndex != currentFrameIndex)
-            {
-                currentFrameIndex = bestIndex;
-                handAnimationPlayer.SetFrameIndex(currentFrameIndex);
-                UpdatePreviewFrames();
-            }
-
-            if (logDebug && bestIndex >= 0)
-            {
-                var clampInfo = lastEvaluationClamped
-                    ? $" (clamped from {lastRawEvaluatedIndex})"
-                    : string.Empty;
-                Debug.Log(
-                    $"Adaptive [{alignmentState}] progress {lastEvaluatedProgress:F2}, target {lastRefinedTargetIndex}, frame {bestIndex}{clampInfo}, err {lastAlignmentError:F3}");
-            }
-        }
-
-        public void SetWristOverride(Transform overrideTransform)
-        {
-            wristOverride = overrideTransform;
-        }
-
-        public int EvaluateFrameIndex(Vector3 worldPosition)
-        {
-            lastEvaluatedProgress = 0f;
-            lastTargetIndexFromProgress = -1;
-            lastRefinedTargetIndex = -1;
-            lastRawEvaluatedIndex = -1;
-            lastAlignmentError = 0f;
-            lastEvaluationClamped = false;
-
-            if (!initialized)
-            {
-                return -1;
-            }
-
-            var normalizedProgress = NormalizeProjection(ProjectOntoAxis(worldPosition));
-            lastEvaluatedProgress = normalizedProgress;
-
-            PoseFeatures livePoseData = default;
-            bool hasLivePose = BuildLivePoseFeatures(out livePoseData);
-
-            int refinedTargetIndex = ComputeTargetIndex(normalizedProgress, hasLivePose, in livePoseData);
-            if (refinedTargetIndex < 0)
-            {
-                return -1;
-            }
-
-            lastRefinedTargetIndex = refinedTargetIndex;
-
-            float alignmentError = ComputeAlignmentError(refinedTargetIndex, worldPosition, hasLivePose, in livePoseData);
-            lastAlignmentError = alignmentError;
-
-            UpdateAlignmentState(alignmentError, refinedTargetIndex);
-
-            int resolvedIndex = ResolveFrameIndex(refinedTargetIndex, alignmentError);
-            lastRawEvaluatedIndex = refinedTargetIndex;
-            lastEvaluationClamped = resolvedIndex != refinedTargetIndex;
-
-            MaybeLogAlignedProgress(resolvedIndex);
-
-            return resolvedIndex;
-        }
-
-        public void SetHandPoseProvider(IHandPoseProvider provider)
-        {
-            handPoseProvider = provider;
-        }
-
         private void UpdatePreviewFrames()
         {
             if (handAnimationPlayer == null)
@@ -437,188 +445,9 @@ namespace Playback
             handAnimationPlayer.SetPreviewFrames(forwardIndices, backwardIndices);
         }
 
-        private int ComputeTargetIndex(float normalizedProgress, bool hasLivePose, in PoseFeatures livePose)
-        {
-            if (recording == null || recording.frames == null || recording.frames.Length == 0)
-            {
-                return -1;
-            }
-
-            int lastIndex = recording.frames.Length - 1;
-            int progressIndex = Mathf.Clamp(
-                Mathf.RoundToInt(normalizedProgress * lastIndex),
-                0,
-                lastIndex);
-            lastTargetIndexFromProgress = progressIndex;
-
-            if (!usePositionDrive)
-            {
-                if (hasLivePose)
-                {
-                    var poseIndex = FindClosestByPose(in livePose, currentFrameIndex);
-                    return poseIndex >= 0 ? poseIndex : progressIndex;
-                }
-
-                return progressIndex;
-            }
-
-            return FindBestIndexNearProgressTarget(progressIndex, hasLivePose, in livePose);
-        }
-
-        private int FindBestIndexNearProgressTarget(int targetIndex, bool hasLivePose, in PoseFeatures livePose)
-        {
-            if (recording == null || recording.frames == null || recording.frames.Length == 0)
-            {
-                return targetIndex;
-            }
-
-            int lastIndex = recording.frames.Length - 1;
-            int windowRadius = Mathf.Max(1, maxPoseFrameWindow);
-            int windowMin = Mathf.Clamp(targetIndex - windowRadius, 0, lastIndex);
-            int windowMax = Mathf.Clamp(targetIndex + windowRadius, 0, lastIndex);
-
-            float bestScore = float.MaxValue;
-            int bestIndex = targetIndex;
-
-            for (int i = windowMin; i <= windowMax; i++)
-            {
-                float score = wristWeight * Mathf.Abs(i - targetIndex);
-
-                if (hasLivePose && frameFeatures != null && frameFeatures.Length > i)
-                {
-                    score += ComputePoseDistance(in livePose, in frameFeatures[i]);
-                }
-
-                if (score < bestScore)
-                {
-                    bestScore = score;
-                    bestIndex = i;
-                }
-            }
-
-            return bestIndex;
-        }
-
-        private float ComputeAlignmentError(int frameIndex, Vector3 liveWristPosition, bool hasLivePose, in PoseFeatures livePose)
-        {
-            if (recording == null || recording.frames == null || frameIndex < 0 || frameIndex >= recording.frames.Length)
-            {
-                return float.MaxValue;
-            }
-
-            float positionalError = unlockAlignmentThreshold > 0f ? unlockAlignmentThreshold * 2f : 1f;
-            if (TryGetWristPosition(recording.frames[frameIndex], out var recordedWrist))
-            {
-                positionalError = Vector3.Distance(recordedWrist, liveWristPosition);
-            }
-
-            float poseError = 0f;
-            if (alignmentPoseWeight > 0f && hasLivePose && frameFeatures != null && frameFeatures.Length > frameIndex)
-            {
-                poseError = ComputePoseDistance(in livePose, in frameFeatures[frameIndex]);
-            }
-
-            return (alignmentPositionWeight * positionalError) + (alignmentPoseWeight * poseError);
-        }
-
-        private void UpdateAlignmentState(float alignmentError, int referenceIndex)
-        {
-            alignmentStateTime += Time.deltaTime;
-            bool canTransition = alignmentStateTime >= minAlignedTime;
-
-            switch (alignmentState)
-            {
-                case AlignmentState.Unaligned:
-                    if (alignmentError <= lockAlignmentThreshold && canTransition)
-                    {
-                        ChangeAlignmentState(AlignmentState.Aligned, alignmentError, referenceIndex);
-                    }
-                    break;
-                case AlignmentState.Aligned:
-                    if (alignmentError >= unlockAlignmentThreshold && canTransition)
-                    {
-                        ChangeAlignmentState(AlignmentState.Unaligned, alignmentError, referenceIndex);
-                    }
-                    else
-                    {
-                        lastAlignedIndex = referenceIndex;
-                    }
-                    break;
-            }
-        }
-
-        private void ChangeAlignmentState(AlignmentState newState, float error, int referenceIndex)
-        {
-            if (alignmentState == newState)
-            {
-                return;
-            }
-
-            if (logDebug)
-            {
-                Debug.Log($"Adaptive alignment {alignmentState} -> {newState} at frame {currentFrameIndex}, err {error:F3}");
-            }
-
-            alignmentState = newState;
-            alignmentStateTime = 0f;
-            alignedDebugTimer = 0f;
-
-            if (newState == AlignmentState.Aligned)
-            {
-                lastAlignedIndex = referenceIndex;
-            }
-        }
-
-        private int ResolveFrameIndex(int targetIndex, float alignmentError)
-        {
-            if (recording == null || recording.frames == null || recording.frames.Length == 0)
-            {
-                return -1;
-            }
-
-            targetIndex = Mathf.Clamp(targetIndex, 0, recording.frames.Length - 1);
-
-            if (currentFrameIndex < 0)
-            {
-                return targetIndex;
-            }
-
-            bool isAligned = alignmentState == AlignmentState.Aligned;
-            int maxStep = Mathf.Max(1, Mathf.Min(maxFrameStepPerUpdate, isAligned ? maxFrameStepAligned : maxFrameStepUnaligned));
-            int desiredDelta;
-
-            if (isAligned)
-            {
-                int window = Mathf.Max(1, maxPoseFrameWindow);
-                int clampedTarget = Mathf.Clamp(
-                    targetIndex,
-                    Mathf.Max(0, currentFrameIndex - window),
-                    Mathf.Min(recording.frames.Length - 1, currentFrameIndex + window));
-                desiredDelta = clampedTarget - currentFrameIndex;
-            }
-            else
-            {
-                desiredDelta = targetIndex - currentFrameIndex;
-
-                float freezeThreshold = unlockAlignmentThreshold * 2f;
-                if (freezeThreshold > 0f && alignmentError >= freezeThreshold)
-                {
-                    return currentFrameIndex;
-                }
-
-                if (unlockAlignmentThreshold > 0f && alignmentError >= unlockAlignmentThreshold)
-                {
-                    maxStep = Mathf.Min(1, maxStep);
-                }
-            }
-
-            desiredDelta = Mathf.Clamp(desiredDelta, -maxStep, maxStep);
-            return Mathf.Clamp(currentFrameIndex + desiredDelta, 0, recording.frames.Length - 1);
-        }
-
         private void MaybeLogAlignedProgress(int resolvedIndex)
         {
-            if (!logDebug || alignmentState != AlignmentState.Aligned)
+            if (!logDebug || replayCore == null || replayCore.State != AlignmentState.Aligned)
             {
                 return;
             }
@@ -630,148 +459,12 @@ namespace Playback
             }
 
             alignedDebugTimer = 0f;
-            Debug.Log($"Adaptive aligned tracking: progress {lastEvaluatedProgress:F2}, target {lastRefinedTargetIndex}, frame {resolvedIndex}, err {lastAlignmentError:F3}");
+            Debug.Log($"Adaptive aligned tracking: progress {replayCore.LastEvaluatedProgress:F2}, target {replayCore.LastRefinedTargetIndex}, frame {resolvedIndex}, err {replayCore.LastAlignmentError:F3}");
         }
 
-        private void BuildPoseFeatures()
+        public void SetHandPoseProvider(IHandPoseProvider provider)
         {
-            if (recording == null || recording.frames == null || recording.frames.Length == 0)
-            {
-                frameFeatures = Array.Empty<PoseFeatures>();
-                recordedJointNames = Array.Empty<string>();
-                return;
-            }
-
-            frameFeatures = new PoseFeatures[recording.frames.Length];
-            recordedJointNames = null;
-
-            for (int i = 0; i < recording.frames.Length; i++)
-            {
-                var frame = recording.frames[i];
-                var features = new PoseFeatures();
-                if (!TryGetWristPosition(frame, out features.wrist))
-                {
-                    features.wrist = Vector3.zero;
-                }
-
-                var joints = recordingUsesRightHand ? frame.right : frame.left;
-                if (joints != null && joints.Count > 0)
-                {
-                    if (recordedJointNames == null)
-                    {
-                        recordedJointNames = new string[joints.Count];
-                        for (int j = 0; j < joints.Count; j++)
-                        {
-                            recordedJointNames[j] = joints[j].name;
-                        }
-                    }
-
-                    features.relativeJoints = new Vector3[joints.Count];
-                    for (int j = 0; j < joints.Count; j++)
-                    {
-                        features.relativeJoints[j] = joints[j].position - features.wrist;
-                    }
-                }
-                else
-                {
-                    features.relativeJoints = Array.Empty<Vector3>();
-                }
-
-                frameFeatures[i] = features;
-            }
-
-            if (recordedJointNames == null)
-            {
-                recordedJointNames = Array.Empty<string>();
-                usePositionDrive = true;
-            }
-        }
-
-        private bool BuildLivePoseFeatures(out PoseFeatures livePose)
-        {
-            livePose = default;
-
-            if (handPoseProvider == null || recordedJointNames == null || recordedJointNames.Length == 0)
-            {
-                return false;
-            }
-
-            liveJointBuffer.Clear();
-            var handedness = recordingUsesRightHand ? Handedness.Right : Handedness.Left;
-            if (!handPoseProvider.TryGetHandJoints(handedness, liveJointBuffer))
-            {
-                return false;
-            }
-
-            if (!TryFindJoint(liveJointBuffer, WristJointName, out var wristPos))
-            {
-                return false;
-            }
-
-            livePose.wrist = wristPos;
-            livePose.relativeJoints = new Vector3[recordedJointNames.Length];
-
-            for (int i = 0; i < recordedJointNames.Length; i++)
-            {
-                if (!TryFindJoint(liveJointBuffer, recordedJointNames[i], out var jointPos))
-                {
-                    return false;
-                }
-
-                livePose.relativeJoints[i] = jointPos - wristPos;
-            }
-
-            return true;
-        }
-
-        private float ComputePoseDistance(in PoseFeatures a, in PoseFeatures b)
-        {
-            float distance = 0f;
-            distance += wristWeight * (a.wrist - b.wrist).sqrMagnitude;
-
-            var jointCount = Mathf.Min(a.relativeJoints?.Length ?? 0, b.relativeJoints?.Length ?? 0);
-            for (int i = 0; i < jointCount; i++)
-            {
-                distance += poseWeight * (a.relativeJoints[i] - b.relativeJoints[i]).sqrMagnitude;
-            }
-
-            return distance;
-        }
-
-        private int FindClosestByPose(in PoseFeatures live, int currentIndex)
-        {
-            if (frameFeatures == null || frameFeatures.Length == 0)
-            {
-                return -1;
-            }
-
-            var bestIndex = Mathf.Clamp(currentIndex, 0, frameFeatures.Length - 1);
-            var bestDistance = float.MaxValue;
-
-            int startIndex;
-            int endIndex;
-            if (currentIndex < 0)
-            {
-                startIndex = 0;
-                endIndex = frameFeatures.Length - 1;
-            }
-            else
-            {
-                startIndex = Mathf.Max(0, currentIndex - maxPoseFrameWindow);
-                endIndex = Mathf.Min(frameFeatures.Length - 1, currentIndex + maxPoseFrameWindow);
-            }
-
-            for (int i = startIndex; i <= endIndex; i++)
-            {
-                var distance = ComputePoseDistance(in live, in frameFeatures[i]);
-                if (distance < bestDistance)
-                {
-                    bestDistance = distance;
-                    bestIndex = i;
-                }
-            }
-
-            return bestIndex;
+            handPoseProvider = provider;
         }
 
         private void CacheHandPoseProvider()
