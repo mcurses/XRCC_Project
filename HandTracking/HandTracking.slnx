@@ -1,0 +1,9 @@
+﻿<Solution>
+  <Project Path="Nova.csproj" />
+  <Project Path="Nova.Editor.csproj" />
+  <Project Path="MK.Glow.csproj" />
+  <Project Path="Nova.UIControls.csproj" />
+  <Project Path="Assembly-CSharp.csproj" />
+  <Project Path="MK.Glow.Editor.csproj" />
+  <Project Path="Nova.UIControls.Editor.csproj" />
+</Solution>
