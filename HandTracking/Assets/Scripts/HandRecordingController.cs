@@ -3,12 +3,10 @@ using System.Collections.Generic;
 using TMPro;
 using Playback;
 using UnityEngine;
-using UnityEngine.XR.Hands.Samples.VisualizerSample;
 using XRCC.UI;
 
 namespace HandRecording
 {
-    [RequireComponent(typeof(HandVisualizer))]
     public class HandRecordingController : MonoBehaviour
     {
         [Header("Recording Settings")]
@@ -16,15 +14,19 @@ namespace HandRecording
         [SerializeField] private float preRecordCountdown = 3f;
         [SerializeField] private float maxRecordDuration = 10f;
         [SerializeField] private TextMeshProUGUI statusLabel;
+        [SerializeField] private MonoBehaviour handPoseProviderBehaviour;
         private bool spawnControlPanel = false;
         private Vector3 controlPanelOffset = new Vector3(0f, 1.35f, 0.8f);
 
-        private HandVisualizer _handVisualizer;
+        private IHandPoseProvider handPoseProvider;
         private List<HandFrame> _record = new();
         private string _lastSavedRecordingPath;
         private HandRecording _latestRecording;
         private float _playTime;
         private float _prerecordTime;
+        private readonly List<JointData> rightJointBuffer = new();
+        private readonly List<JointData> leftJointBuffer = new();
+        private bool handPoseProviderMissingWarningIssued;
 
         public enum RecordState
         {
@@ -46,11 +48,20 @@ namespace HandRecording
         public string StatusMessage => _statusMessage;
         public HandRecording LatestRecording => _latestRecording ?? LoadLatestRecording();
 
+        private void Awake()
+        {
+            CacheHandPoseProvider();
+        }
+
+        public void SetHandPoseProvider(IHandPoseProvider provider)
+        {
+            handPoseProvider = provider;
+        }
+
         void Start()
         {
             Debug.Log(Application.persistentDataPath);
 
-            _handVisualizer = GetComponent<HandVisualizer>();
             SetStatus("Idle");
 
             if (autoStartOnPlay)
@@ -92,41 +103,33 @@ namespace HandRecording
 
         private void CaptureFrame()
         {
+            if (handPoseProvider == null)
+            {
+                if (!handPoseProviderMissingWarningIssued)
+                {
+                    Debug.LogWarning("HandRecordingController requires a hand pose provider to capture frames.");
+                    handPoseProviderMissingWarningIssued = true;
+                }
+                return;
+            }
+
+            handPoseProviderMissingWarningIssued = false;
+
             var frame = new HandFrame
             {
                 time = _playTime
             };
 
-            if (_handVisualizer.RightHand != null)
+            rightJointBuffer.Clear();
+            if (handPoseProvider.TryGetHandJoints(Handedness.Right, rightJointBuffer))
             {
-                foreach (var handJoint in _handVisualizer.RightHand.m_DrawJoints)
-                {
-                    if (handJoint == null) continue;
-
-                    var joint = new JointData
-                    {
-                        name = handJoint.name,
-                        position = handJoint.transform.position,
-                        rotation = handJoint.transform.rotation.eulerAngles,
-                    };
-                    frame.right.Add(joint);
-                }
+                CopyJointData(rightJointBuffer, frame.right);
             }
 
-            if (_handVisualizer.LeftHand != null)
+            leftJointBuffer.Clear();
+            if (handPoseProvider.TryGetHandJoints(Handedness.Left, leftJointBuffer))
             {
-                foreach (var handJoint in _handVisualizer.LeftHand.m_DrawJoints)
-                {
-                    if (handJoint == null) continue;
-
-                    var joint = new JointData
-                    {
-                        name = handJoint.name,
-                        position = handJoint.transform.position,
-                        rotation = handJoint.transform.rotation.eulerAngles,
-                    };
-                    frame.left.Add(joint);
-                }
+                CopyJointData(leftJointBuffer, frame.left);
             }
 
             _record.Add(frame);
@@ -232,6 +235,41 @@ namespace HandRecording
                 : FindObjectOfType<HandAnimationPlayer>();
 
             _spawnedPanel.Configure(this, handAnimationPlayer, adaptivePlayer);
+        }
+
+        private void CacheHandPoseProvider()
+        {
+            if (handPoseProviderBehaviour == null)
+            {
+                Debug.LogWarning("HandRecordingController has no hand pose provider assigned.");
+                return;
+            }
+
+            handPoseProvider = handPoseProviderBehaviour as IHandPoseProvider;
+            if (handPoseProvider == null)
+            {
+                Debug.LogError($"{handPoseProviderBehaviour.name} must implement IHandPoseProvider.");
+            }
+        }
+
+        private static void CopyJointData(List<JointData> source, List<JointData> destination)
+        {
+            destination.Clear();
+            foreach (var joint in source)
+            {
+                if (joint == null)
+                {
+                    continue;
+                }
+
+                destination.Add(new JointData
+                {
+                    name = joint.name,
+                    position = joint.position,
+                    globalPosition = joint.globalPosition,
+                    rotation = joint.rotation,
+                });
+            }
         }
     }
 }

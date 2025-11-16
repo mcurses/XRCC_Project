@@ -1,7 +1,6 @@
 using System;
 using HandRecording;
 using UnityEngine;
-using UnityEngine.XR.Hands.Samples.VisualizerSample;
 
 namespace Playback
 {
@@ -13,9 +12,9 @@ namespace Playback
     public class ProgressAdaptivePlayer : MonoBehaviour
     {
         [Header("References")]
-        [SerializeField] private HandVisualizer handVisualizer;
         [SerializeField] private HandAnimationPlayer handAnimationPlayer;
         [SerializeField] private Transform wristOverride;
+        [SerializeField] private MonoBehaviour handPoseProviderBehaviour;
 
         [Header("Settings")]
         [SerializeField] private bool preferRightHand = true;
@@ -30,11 +29,15 @@ namespace Playback
         private bool recordingUsesRightHand;
         private bool initialized;
         private int currentFrameIndex = -1;
+        private IHandPoseProvider handPoseProvider;
+        private bool providerWarningIssued;
 
         private const string WristJointName = "Wrist";
 
         private void Awake()
         {
+            CacheHandPoseProvider();
+
             if (handAnimationPlayer == null)
             {
                 handAnimationPlayer = GetComponent<HandAnimationPlayer>();
@@ -43,15 +46,6 @@ namespace Playback
 
         private void Start()
         {
-            if (handVisualizer == null)
-            {
-                handVisualizer = FindObjectOfType<HandVisualizer>();
-                if (handVisualizer == null)
-                {
-                    Debug.LogWarning("ProgressAdaptivePlayer needs a HandVisualizer reference.");
-                }
-            }
-
             PrepareRecordingData();
         }
 
@@ -206,27 +200,19 @@ namespace Playback
                 return true;
             }
 
-            var handGameObjects = recordingUsesRightHand ? handVisualizer?.RightHand : handVisualizer?.LeftHand;
-            if (handGameObjects == null)
+            if (handPoseProvider == null)
             {
+                if (!providerWarningIssued)
+                {
+                    Debug.LogWarning("ProgressAdaptivePlayer requires a hand pose provider for adaptive replay.");
+                    providerWarningIssued = true;
+                }
                 return false;
             }
+            providerWarningIssued = false;
 
-            foreach (var joint in handGameObjects.m_DrawJoints)
-            {
-                if (joint == null)
-                {
-                    continue;
-                }
-
-                if (string.Equals(joint.name, WristJointName, StringComparison.OrdinalIgnoreCase))
-                {
-                    position = joint.transform.position;
-                    return true;
-                }
-            }
-
-            return false;
+            var handedness = recordingUsesRightHand ? Handedness.Right : Handedness.Left;
+            return handPoseProvider.TryGetJointPosition(handedness, WristJointName, out position);
         }
 
         private bool TryGetWristPosition(HandFrame frame, out Vector3 position)
@@ -277,11 +263,6 @@ namespace Playback
             wristOverride = overrideTransform;
         }
 
-        public void SetHandVisualizer(HandVisualizer visualizer)
-        {
-            handVisualizer = visualizer;
-        }
-
         public int EvaluateFrameIndex(Vector3 worldPosition)
         {
             if (!initialized)
@@ -291,6 +272,25 @@ namespace Playback
 
             var normalizedProgress = NormalizeProjection(ProjectOntoAxis(worldPosition));
             return FindClosestFrameIndex(normalizedProgress);
+        }
+
+        public void SetHandPoseProvider(IHandPoseProvider provider)
+        {
+            handPoseProvider = provider;
+        }
+
+        private void CacheHandPoseProvider()
+        {
+            if (handPoseProviderBehaviour == null)
+            {
+                return;
+            }
+
+            handPoseProvider = handPoseProviderBehaviour as IHandPoseProvider;
+            if (handPoseProvider == null)
+            {
+                Debug.LogError($"{handPoseProviderBehaviour.name} must implement IHandPoseProvider.");
+            }
         }
     }
 }
