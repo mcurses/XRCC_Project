@@ -4192,6 +4192,13 @@ MonoBehaviour:
   poseWeight: 1
   wristWeight: 0.2
   maxPoseFrameWindow: 4
+  lockAlignmentThreshold: 0.2
+  unlockAlignmentThreshold: 0.4
+  maxFrameStepAligned: 2
+  maxFrameStepUnaligned: 5
+  minAlignedTime: 0.1
+  alignmentPositionWeight: 1
+  alignmentPoseWeight: 1
   previewForwardStepFrames: 10
   previewForwardLayers: 3
   previewBackwardStepFrames: 10

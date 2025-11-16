@@ -32,6 +32,14 @@ namespace Playback
         [SerializeField] private float poseWeight = 1.0f;
         [SerializeField] private float wristWeight = 0.2f;
         [SerializeField] private int maxPoseFrameWindow = 4;
+        [Header("Alignment Settings")]
+        [SerializeField] private float lockAlignmentThreshold = 0.2f;
+        [SerializeField] private float unlockAlignmentThreshold = 0.4f;
+        [SerializeField] private int maxFrameStepAligned = 2;
+        [SerializeField] private int maxFrameStepUnaligned = 5;
+        [SerializeField] private float minAlignedTime = 0.1f;
+        [SerializeField] private float alignmentPositionWeight = 1.0f;
+        [SerializeField] private float alignmentPoseWeight = 1.0f;
         [Header("Preview Settings")]
         [SerializeField] private int previewForwardStepFrames = 10;
         [SerializeField] private int previewForwardLayers = 3;
@@ -55,10 +63,23 @@ namespace Playback
         private readonly List<JointData> liveJointBuffer = new();
         private float lastEvaluatedProgress;
         private int lastTargetIndexFromProgress;
+        private int lastRefinedTargetIndex;
         private int lastRawEvaluatedIndex;
         private bool lastEvaluationClamped;
+        private float lastAlignmentError;
+        private enum AlignmentState
+        {
+            Unaligned,
+            Aligned
+        }
+
+        private AlignmentState alignmentState = AlignmentState.Unaligned;
+        private float alignmentStateTime;
+        private int lastAlignedIndex = -1;
+        private float alignedDebugTimer;
 
         private const string WristJointName = "HandWristRoot";
+        private const float AlignedLogInterval = 0.5f;
 
         private void Awake()
         {
@@ -68,6 +89,17 @@ namespace Playback
             {
                 handAnimationPlayer = GetComponent<HandAnimationPlayer>();
             }
+        }
+
+        private void OnValidate()
+        {
+            lockAlignmentThreshold = Mathf.Max(0f, lockAlignmentThreshold);
+            unlockAlignmentThreshold = Mathf.Max(lockAlignmentThreshold, unlockAlignmentThreshold);
+            maxFrameStepAligned = Mathf.Max(1, maxFrameStepAligned);
+            maxFrameStepUnaligned = Mathf.Max(1, maxFrameStepUnaligned);
+            minAlignedTime = Mathf.Max(0f, minAlignedTime);
+            alignmentPositionWeight = Mathf.Max(0f, alignmentPositionWeight);
+            alignmentPoseWeight = Mathf.Max(0f, alignmentPoseWeight);
         }
 
         private void Start()
@@ -112,6 +144,10 @@ namespace Playback
             }
 
             BuildPoseFeatures();
+            alignmentState = AlignmentState.Unaligned;
+            alignmentStateTime = 0f;
+            lastAlignedIndex = -1;
+            alignedDebugTimer = 0f;
         }
 
         private bool? DetermineRecordedHand(HandRecording.HandRecording rec)
@@ -307,7 +343,7 @@ namespace Playback
                     ? $" (clamped from {lastRawEvaluatedIndex})"
                     : string.Empty;
                 Debug.Log(
-                    $"Adaptive playback progress: {lastEvaluatedProgress:F2}, target idx {lastTargetIndexFromProgress}, frame {bestIndex}{clampInfo}");
+                    $"Adaptive [{alignmentState}] progress {lastEvaluatedProgress:F2}, target {lastRefinedTargetIndex}, frame {bestIndex}{clampInfo}, err {lastAlignmentError:F3}");
             }
         }
 
@@ -320,7 +356,9 @@ namespace Playback
         {
             lastEvaluatedProgress = 0f;
             lastTargetIndexFromProgress = -1;
+            lastRefinedTargetIndex = -1;
             lastRawEvaluatedIndex = -1;
+            lastAlignmentError = 0f;
             lastEvaluationClamped = false;
 
             if (!initialized)
@@ -331,29 +369,29 @@ namespace Playback
             var normalizedProgress = NormalizeProjection(ProjectOntoAxis(worldPosition));
             lastEvaluatedProgress = normalizedProgress;
 
-            int lastIndex = recording.frames.Length - 1;
-            lastTargetIndexFromProgress = Mathf.Clamp(
-                Mathf.RoundToInt(normalizedProgress * lastIndex),
-                0,
-                lastIndex);
+            PoseFeatures livePoseData = default;
+            bool hasLivePose = BuildLivePoseFeatures(out livePoseData);
 
-            if (!usePositionDrive)
+            int refinedTargetIndex = ComputeTargetIndex(normalizedProgress, hasLivePose, in livePoseData);
+            if (refinedTargetIndex < 0)
             {
-                if (BuildLivePoseFeatures(out var livePose))
-                {
-                    lastRawEvaluatedIndex = FindClosestByPose(in livePose, currentFrameIndex);
-                    return lastRawEvaluatedIndex;
-                }
                 return -1;
             }
 
-            PoseFeatures livePoseData = default;
-            bool hasLivePose = BuildLivePoseFeatures(out livePoseData);
-            int candidateIndex = FindBestIndexNearProgressTarget(lastTargetIndexFromProgress, hasLivePose, in livePoseData);
-            lastRawEvaluatedIndex = candidateIndex;
-            int constrainedIndex = ApplyDirectionConstraints(candidateIndex, lastTargetIndexFromProgress);
-            lastEvaluationClamped = constrainedIndex != candidateIndex;
-            return constrainedIndex;
+            lastRefinedTargetIndex = refinedTargetIndex;
+
+            float alignmentError = ComputeAlignmentError(refinedTargetIndex, worldPosition, hasLivePose, in livePoseData);
+            lastAlignmentError = alignmentError;
+
+            UpdateAlignmentState(alignmentError, refinedTargetIndex);
+
+            int resolvedIndex = ResolveFrameIndex(refinedTargetIndex, alignmentError);
+            lastRawEvaluatedIndex = refinedTargetIndex;
+            lastEvaluationClamped = resolvedIndex != refinedTargetIndex;
+
+            MaybeLogAlignedProgress(resolvedIndex);
+
+            return resolvedIndex;
         }
 
         public void SetHandPoseProvider(IHandPoseProvider provider)
@@ -399,6 +437,34 @@ namespace Playback
             handAnimationPlayer.SetPreviewFrames(forwardIndices, backwardIndices);
         }
 
+        private int ComputeTargetIndex(float normalizedProgress, bool hasLivePose, in PoseFeatures livePose)
+        {
+            if (recording == null || recording.frames == null || recording.frames.Length == 0)
+            {
+                return -1;
+            }
+
+            int lastIndex = recording.frames.Length - 1;
+            int progressIndex = Mathf.Clamp(
+                Mathf.RoundToInt(normalizedProgress * lastIndex),
+                0,
+                lastIndex);
+            lastTargetIndexFromProgress = progressIndex;
+
+            if (!usePositionDrive)
+            {
+                if (hasLivePose)
+                {
+                    var poseIndex = FindClosestByPose(in livePose, currentFrameIndex);
+                    return poseIndex >= 0 ? poseIndex : progressIndex;
+                }
+
+                return progressIndex;
+            }
+
+            return FindBestIndexNearProgressTarget(progressIndex, hasLivePose, in livePose);
+        }
+
         private int FindBestIndexNearProgressTarget(int targetIndex, bool hasLivePose, in PoseFeatures livePose)
         {
             if (recording == null || recording.frames == null || recording.frames.Length == 0)
@@ -433,31 +499,138 @@ namespace Playback
             return bestIndex;
         }
 
-        private int ApplyDirectionConstraints(int candidateIndex, int targetIndex)
+        private float ComputeAlignmentError(int frameIndex, Vector3 liveWristPosition, bool hasLivePose, in PoseFeatures livePose)
+        {
+            if (recording == null || recording.frames == null || frameIndex < 0 || frameIndex >= recording.frames.Length)
+            {
+                return float.MaxValue;
+            }
+
+            float positionalError = unlockAlignmentThreshold > 0f ? unlockAlignmentThreshold * 2f : 1f;
+            if (TryGetWristPosition(recording.frames[frameIndex], out var recordedWrist))
+            {
+                positionalError = Vector3.Distance(recordedWrist, liveWristPosition);
+            }
+
+            float poseError = 0f;
+            if (alignmentPoseWeight > 0f && hasLivePose && frameFeatures != null && frameFeatures.Length > frameIndex)
+            {
+                poseError = ComputePoseDistance(in livePose, in frameFeatures[frameIndex]);
+            }
+
+            return (alignmentPositionWeight * positionalError) + (alignmentPoseWeight * poseError);
+        }
+
+        private void UpdateAlignmentState(float alignmentError, int referenceIndex)
+        {
+            alignmentStateTime += Time.deltaTime;
+            bool canTransition = alignmentStateTime >= minAlignedTime;
+
+            switch (alignmentState)
+            {
+                case AlignmentState.Unaligned:
+                    if (alignmentError <= lockAlignmentThreshold && canTransition)
+                    {
+                        ChangeAlignmentState(AlignmentState.Aligned, alignmentError, referenceIndex);
+                    }
+                    break;
+                case AlignmentState.Aligned:
+                    if (alignmentError >= unlockAlignmentThreshold && canTransition)
+                    {
+                        ChangeAlignmentState(AlignmentState.Unaligned, alignmentError, referenceIndex);
+                    }
+                    else
+                    {
+                        lastAlignedIndex = referenceIndex;
+                    }
+                    break;
+            }
+        }
+
+        private void ChangeAlignmentState(AlignmentState newState, float error, int referenceIndex)
+        {
+            if (alignmentState == newState)
+            {
+                return;
+            }
+
+            if (logDebug)
+            {
+                Debug.Log($"Adaptive alignment {alignmentState} -> {newState} at frame {currentFrameIndex}, err {error:F3}");
+            }
+
+            alignmentState = newState;
+            alignmentStateTime = 0f;
+            alignedDebugTimer = 0f;
+
+            if (newState == AlignmentState.Aligned)
+            {
+                lastAlignedIndex = referenceIndex;
+            }
+        }
+
+        private int ResolveFrameIndex(int targetIndex, float alignmentError)
         {
             if (recording == null || recording.frames == null || recording.frames.Length == 0)
             {
-                return candidateIndex;
+                return -1;
             }
 
-            int lastIndex = recording.frames.Length - 1;
-            candidateIndex = Mathf.Clamp(candidateIndex, 0, lastIndex);
+            targetIndex = Mathf.Clamp(targetIndex, 0, recording.frames.Length - 1);
 
             if (currentFrameIndex < 0)
             {
-                return candidateIndex;
+                return targetIndex;
             }
 
-            int maxForwardStep = Mathf.Max(1, maxFrameStepPerUpdate);
-            int backwardAllowance = 1;
-            if (targetIndex < currentFrameIndex - 1)
+            bool isAligned = alignmentState == AlignmentState.Aligned;
+            int maxStep = Mathf.Max(1, Mathf.Min(maxFrameStepPerUpdate, isAligned ? maxFrameStepAligned : maxFrameStepUnaligned));
+            int desiredDelta;
+
+            if (isAligned)
             {
-                backwardAllowance = maxForwardStep;
+                int window = Mathf.Max(1, maxPoseFrameWindow);
+                int clampedTarget = Mathf.Clamp(
+                    targetIndex,
+                    Mathf.Max(0, currentFrameIndex - window),
+                    Mathf.Min(recording.frames.Length - 1, currentFrameIndex + window));
+                desiredDelta = clampedTarget - currentFrameIndex;
+            }
+            else
+            {
+                desiredDelta = targetIndex - currentFrameIndex;
+
+                float freezeThreshold = unlockAlignmentThreshold * 2f;
+                if (freezeThreshold > 0f && alignmentError >= freezeThreshold)
+                {
+                    return currentFrameIndex;
+                }
+
+                if (unlockAlignmentThreshold > 0f && alignmentError >= unlockAlignmentThreshold)
+                {
+                    maxStep = Mathf.Min(1, maxStep);
+                }
             }
 
-            int delta = candidateIndex - currentFrameIndex;
-            delta = Mathf.Clamp(delta, -backwardAllowance, maxForwardStep);
-            return Mathf.Clamp(currentFrameIndex + delta, 0, lastIndex);
+            desiredDelta = Mathf.Clamp(desiredDelta, -maxStep, maxStep);
+            return Mathf.Clamp(currentFrameIndex + desiredDelta, 0, recording.frames.Length - 1);
+        }
+
+        private void MaybeLogAlignedProgress(int resolvedIndex)
+        {
+            if (!logDebug || alignmentState != AlignmentState.Aligned)
+            {
+                return;
+            }
+
+            alignedDebugTimer += Time.deltaTime;
+            if (alignedDebugTimer < AlignedLogInterval)
+            {
+                return;
+            }
+
+            alignedDebugTimer = 0f;
+            Debug.Log($"Adaptive aligned tracking: progress {lastEvaluatedProgress:F2}, target {lastRefinedTargetIndex}, frame {resolvedIndex}, err {lastAlignmentError:F3}");
         }
 
         private void BuildPoseFeatures()
