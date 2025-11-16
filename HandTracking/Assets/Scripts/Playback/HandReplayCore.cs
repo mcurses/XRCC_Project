@@ -18,6 +18,15 @@ namespace Playback
     }
 
     [Serializable]
+    public struct SimpleReplayConfig
+    {
+        public float snapRadius;
+        public float releaseRadius;
+        public int maxStepPerUpdate;
+        public float smoothing;
+    }
+
+    [Serializable]
     public struct AlignmentConfig
     {
         public float lockPosThreshold;
@@ -404,6 +413,108 @@ namespace Playback
             }
 
             return bestIndex;
+        }
+    }
+
+    /// <summary>
+    /// Lightweight adaptive playback core that only considers wrist 3D positions.
+    /// </summary>
+    public class SimpleHandReplayCore
+    {
+        private readonly FrameMeta[] _frames;
+        private readonly SimpleReplayConfig _config;
+        private bool _isSnapped;
+        private Vector3 _smoothedWrist;
+        private bool _hasSmoothed;
+
+        public int CurrentFrameIndex { get; private set; } = -1;
+        public bool IsSnapped => _isSnapped;
+
+        public SimpleHandReplayCore(FrameMeta[] frames, SimpleReplayConfig config)
+        {
+            if (frames == null || frames.Length == 0)
+            {
+                throw new ArgumentException("At least one frame is required.", nameof(frames));
+            }
+
+            _frames = frames;
+
+            var sanitized = config;
+            sanitized.maxStepPerUpdate = Mathf.Max(1, sanitized.maxStepPerUpdate);
+            sanitized.snapRadius = Mathf.Max(0.0001f, sanitized.snapRadius);
+            sanitized.releaseRadius = Mathf.Max(sanitized.snapRadius, sanitized.releaseRadius);
+            sanitized.smoothing = Mathf.Clamp01(sanitized.smoothing);
+
+            _config = sanitized;
+        }
+
+        public int Step(Vector3 liveWrist, float deltaTime)
+        {
+            SmoothWrist(liveWrist);
+
+            int nearestIndex = FindNearestFrame(_smoothedWrist);
+            Vector3 nearestPosition = _frames[nearestIndex].wrist;
+            float distance = Vector3.Distance(nearestPosition, _smoothedWrist);
+
+            if (!_isSnapped)
+            {
+                if (distance <= _config.snapRadius)
+                {
+                    _isSnapped = true;
+                    CurrentFrameIndex = nearestIndex;
+                }
+
+                return CurrentFrameIndex;
+            }
+
+            if (distance > _config.releaseRadius)
+            {
+                _isSnapped = false;
+                return CurrentFrameIndex;
+            }
+
+            if (CurrentFrameIndex < 0)
+            {
+                CurrentFrameIndex = nearestIndex;
+                return CurrentFrameIndex;
+            }
+
+            int delta = nearestIndex - CurrentFrameIndex;
+            delta = Mathf.Clamp(delta, -_config.maxStepPerUpdate, _config.maxStepPerUpdate);
+            CurrentFrameIndex = Mathf.Clamp(CurrentFrameIndex + delta, 0, _frames.Length - 1);
+
+            return CurrentFrameIndex;
+        }
+
+        private void SmoothWrist(Vector3 liveWrist)
+        {
+            if (!_hasSmoothed)
+            {
+                _smoothedWrist = liveWrist;
+                _hasSmoothed = true;
+                return;
+            }
+
+            float t = 1f - _config.smoothing;
+            _smoothedWrist = Vector3.Lerp(_smoothedWrist, liveWrist, t);
+        }
+
+        private int FindNearestFrame(Vector3 wrist)
+        {
+            int best = 0;
+            float bestDist = float.MaxValue;
+
+            for (int i = 0; i < _frames.Length; i++)
+            {
+                float d = Vector3.SqrMagnitude(_frames[i].wrist - wrist);
+                if (d < bestDist)
+                {
+                    bestDist = d;
+                    best = i;
+                }
+            }
+
+            return best;
         }
     }
 }

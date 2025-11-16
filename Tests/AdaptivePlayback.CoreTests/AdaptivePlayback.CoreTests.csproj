@@ -15,6 +15,7 @@
 
   <ItemGroup>
     <Compile Include="HandReplayCoreTests.cs" />
+    <Compile Include="SimpleHandReplayCoreTests.cs" />
     <Compile Include="../../HandTracking/Assets/Scripts/Playback/HandReplayCore.cs">
       <Link>Playback/HandReplayCore.cs</Link>
     </Compile>

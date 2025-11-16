@@ -25,6 +25,12 @@ namespace Playback
         [SerializeField] private float poseWeight = 1.0f;
         [SerializeField] private float wristWeight = 0.2f;
         [SerializeField] private int maxPoseFrameWindow = 4;
+        [Header("Replay Core Mode")]
+        [SerializeField] private bool useSimpleCore = true;
+        [Header("Simple Core Settings")]
+        [SerializeField] private float simpleSnapRadius = 0.03f;
+        [SerializeField] private float simpleReleaseRadius = 0.05f;
+        [SerializeField, Range(0f, 1f)] private float simpleSmoothing = 0.2f;
         [Header("Alignment Settings")]
         [SerializeField] private float lockAlignmentThreshold = 0.2f;
         [SerializeField] private float unlockAlignmentThreshold = 0.4f;
@@ -48,6 +54,7 @@ namespace Playback
         private string[] recordedJointNames = Array.Empty<string>();
         private readonly List<JointData> liveJointBuffer = new();
         private HandReplayCore replayCore;
+        private SimpleHandReplayCore simpleCore;
         private float alignedDebugTimer;
 
         private const string WristJointName = "HandWristRoot";
@@ -65,6 +72,9 @@ namespace Playback
 
         private void OnValidate()
         {
+            simpleSnapRadius = Mathf.Max(0f, simpleSnapRadius);
+            simpleReleaseRadius = Mathf.Max(simpleSnapRadius, simpleReleaseRadius);
+            simpleSmoothing = Mathf.Clamp01(simpleSmoothing);
             lockAlignmentThreshold = Mathf.Max(0f, lockAlignmentThreshold);
             unlockAlignmentThreshold = Mathf.Max(lockAlignmentThreshold, unlockAlignmentThreshold);
             maxFrameStepAligned = Mathf.Max(1, maxFrameStepAligned);
@@ -105,6 +115,7 @@ namespace Playback
             {
                 initialized = false;
                 replayCore = null;
+                simpleCore = null;
                 return;
             }
 
@@ -115,22 +126,51 @@ namespace Playback
             {
                 initialized = false;
                 replayCore = null;
+                simpleCore = null;
                 return;
             }
 
             var frameMetadata = BuildFrameMetadata(progressValues);
-            var config = BuildAlignmentConfig();
+            if (useSimpleCore)
+            {
+                var simpleConfig = new SimpleReplayConfig
+                {
+                    snapRadius = simpleSnapRadius,
+                    releaseRadius = simpleReleaseRadius,
+                    maxStepPerUpdate = Mathf.Max(1, maxFrameStepPerUpdate),
+                    smoothing = simpleSmoothing
+                };
 
-            try
-            {
-                replayCore = new HandReplayCore(frameMetadata, config);
+                try
+                {
+                    simpleCore = new SimpleHandReplayCore(frameMetadata, simpleConfig);
+                    replayCore = null;
+                }
+                catch (Exception ex)
+                {
+                    Debug.LogError($"Failed to initialize simple adaptive playback core: {ex.Message}");
+                    initialized = false;
+                    simpleCore = null;
+                    replayCore = null;
+                    return;
+                }
             }
-            catch (Exception ex)
+            else
             {
-                Debug.LogError($"Failed to initialize adaptive playback core: {ex.Message}");
-                initialized = false;
-                replayCore = null;
-                return;
+                var config = BuildAlignmentConfig();
+                try
+                {
+                    replayCore = new HandReplayCore(frameMetadata, config);
+                    simpleCore = null;
+                }
+                catch (Exception ex)
+                {
+                    Debug.LogError($"Failed to initialize adaptive playback core: {ex.Message}");
+                    initialized = false;
+                    replayCore = null;
+                    simpleCore = null;
+                    return;
+                }
             }
 
             initialized = true;
@@ -291,16 +331,26 @@ namespace Playback
                 UpdatePreviewFrames();
             }
 
-            if (logDebug && bestIndex >= 0 && replayCore != null)
+            if (logDebug && bestIndex >= 0)
             {
-                var clampInfo = replayCore.LastEvaluationClamped
-                    ? $" (clamped from {replayCore.LastRawEvaluatedIndex})"
-                    : string.Empty;
-                Debug.Log(
-                    $"Adaptive [{replayCore.State}] progress {replayCore.LastEvaluatedProgress:F2}, target {replayCore.LastRefinedTargetIndex}, frame {bestIndex}{clampInfo}, err {replayCore.LastAlignmentError:F3}");
+                if (!useSimpleCore && replayCore != null)
+                {
+                    var clampInfo = replayCore.LastEvaluationClamped
+                        ? $" (clamped from {replayCore.LastRawEvaluatedIndex})"
+                        : string.Empty;
+                    Debug.Log(
+                        $"Adaptive [{replayCore.State}] progress {replayCore.LastEvaluatedProgress:F2}, target {replayCore.LastRefinedTargetIndex}, frame {bestIndex}{clampInfo}, err {replayCore.LastAlignmentError:F3}");
+                }
+                else if (useSimpleCore && simpleCore != null)
+                {
+                    Debug.Log($"SimpleCore frame {bestIndex}, snapped={simpleCore.IsSnapped}");
+                }
             }
 
-            MaybeLogAlignedProgress(bestIndex);
+            if (!useSimpleCore)
+            {
+                MaybeLogAlignedProgress(bestIndex);
+            }
         }
 
         public void SetWristOverride(Transform overrideTransform)
@@ -310,7 +360,22 @@ namespace Playback
 
         public int EvaluateFrameIndex(Vector3 worldPosition)
         {
-            if (!initialized || replayCore == null)
+            if (!initialized)
+            {
+                return -1;
+            }
+
+            if (useSimpleCore)
+            {
+                if (simpleCore == null)
+                {
+                    return -1;
+                }
+
+                return simpleCore.Step(worldPosition, Time.deltaTime);
+            }
+
+            if (replayCore == null)
             {
                 return -1;
             }
