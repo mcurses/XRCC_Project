@@ -34,7 +34,7 @@ public class HandModelCreator : MonoBehaviour
     };
 
     // Simple bone chain from parent → child, still using the same joint names.
-    private static readonly (string parent, string child)[] BonePairs =
+    public static readonly (string parent, string child)[] BonePairs =
     {
         // Thumb
         ("HandWristRoot", "HandThumb1"),

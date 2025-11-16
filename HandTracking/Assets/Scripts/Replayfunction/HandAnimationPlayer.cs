@@ -85,6 +85,16 @@ public class HandAnimationPlayer : MonoBehaviour
         ghostVisualizer.ApplyFrame(recording.frames[frameIndex]);
     }
 
+    public void SetPreviewFrames(int[] forwardIndices, int[] backwardIndices)
+    {
+        if (ghostVisualizer == null || recording == null || recording.frames == null || recording.frames.Length == 0)
+        {
+            return;
+        }
+
+        ghostVisualizer.ApplyPreviewFrames(recording, forwardIndices, backwardIndices);
+    }
+
     private IEnumerator PlayAnimationCoroutine()
     {
         currentTime = 0f;
@@ -145,10 +155,12 @@ public class HandAnimationPlayer : MonoBehaviour
         {
             Debug.LogWarning("HandAnimationPlayer: SetRecording called with null.");
             recording = null;
+            ghostVisualizer?.ClearPreviewFrames();
             return;
         }
 
         recording = newRecording;
         currentTime = 0f;
+        ghostVisualizer?.ClearPreviewFrames();
     }
 }

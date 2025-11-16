@@ -15,6 +15,8 @@ namespace HandRecording
         [SerializeField] private float maxRecordDuration = 10f;
         [SerializeField] private TextMeshProUGUI statusLabel;
         [SerializeField] private MonoBehaviour handPoseProviderBehaviour;
+        [Header("Hand Selection")]
+        [SerializeField] private RecordingHandMode recordingHandMode = RecordingHandMode.Both;
         private bool spawnControlPanel = false;
         private Vector3 controlPanelOffset = new Vector3(0f, 1.35f, 0.8f);
 
@@ -27,6 +29,13 @@ namespace HandRecording
         private readonly List<JointData> rightJointBuffer = new();
         private readonly List<JointData> leftJointBuffer = new();
         private bool handPoseProviderMissingWarningIssued;
+
+        public enum RecordingHandMode
+        {
+            Both,
+            LeftOnly,
+            RightOnly
+        }
 
         public enum RecordState
         {
@@ -121,15 +130,23 @@ namespace HandRecording
             };
 
             rightJointBuffer.Clear();
-            if (handPoseProvider.TryGetHandJoints(Handedness.Right, rightJointBuffer))
+            if (recordingHandMode == RecordingHandMode.Both ||
+                recordingHandMode == RecordingHandMode.RightOnly)
             {
-                CopyJointData(rightJointBuffer, frame.right);
+                if (handPoseProvider.TryGetHandJoints(Handedness.Right, rightJointBuffer))
+                {
+                    CopyJointData(rightJointBuffer, frame.right);
+                }
             }
 
             leftJointBuffer.Clear();
-            if (handPoseProvider.TryGetHandJoints(Handedness.Left, leftJointBuffer))
+            if (recordingHandMode == RecordingHandMode.Both ||
+                recordingHandMode == RecordingHandMode.LeftOnly)
             {
-                CopyJointData(leftJointBuffer, frame.left);
+                if (handPoseProvider.TryGetHandJoints(Handedness.Left, leftJointBuffer))
+                {
+                    CopyJointData(leftJointBuffer, frame.left);
+                }
             }
 
             _record.Add(frame);

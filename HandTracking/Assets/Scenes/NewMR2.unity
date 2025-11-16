@@ -4187,6 +4187,15 @@ MonoBehaviour:
   handPoseProviderBehaviour: {fileID: 1254058320}
   preferRightHand: 1
   logDebug: 0
+  maxFrameStepPerUpdate: 3
+  minTravelDistanceForPositionDrive: 0.05
+  poseWeight: 1
+  wristWeight: 0.2
+  maxPoseFrameWindow: 4
+  previewForwardStepFrames: 10
+  previewForwardLayers: 3
+  previewBackwardStepFrames: 10
+  previewBackwardLayers: 1
 --- !u!114 &1254058314
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -4217,6 +4226,11 @@ MonoBehaviour:
   jointMaterial: {fileID: 2100000, guid: 330be492635534841b596c1164d999ce, type: 2}
   boneMaterial: {fileID: 2100000, guid: 330be492635534841b596c1164d999ce, type: 2}
   worldOffset: {x: 0, y: 0, z: 0}
+  forwardPreviewMaterial: {fileID: 0}
+  backwardPreviewMaterial: {fileID: 0}
+  forwardPreviewJointScale: 0.7
+  backwardPreviewJointScale: 0.5
+  maxPreviewLayers: 4
 --- !u!114 &1254058316
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -4250,6 +4264,7 @@ MonoBehaviour:
   maxRecordDuration: 10
   statusLabel: {fileID: 313414654}
   handPoseProviderBehaviour: {fileID: 1254058320}
+  recordingHandMode: 2
 --- !u!114 &1254058318
 MonoBehaviour:
   m_ObjectHideFlags: 0

@@ -32,6 +32,11 @@ namespace Playback
         [SerializeField] private float poseWeight = 1.0f;
         [SerializeField] private float wristWeight = 0.2f;
         [SerializeField] private int maxPoseFrameWindow = 4;
+        [Header("Preview Settings")]
+        [SerializeField] private int previewForwardStepFrames = 10;
+        [SerializeField] private int previewForwardLayers = 3;
+        [SerializeField] private int previewBackwardStepFrames = 10;
+        [SerializeField] private int previewBackwardLayers = 1;
 
         private HandRecording.HandRecording recording;
         private float[] frameProgress;
@@ -289,6 +294,7 @@ namespace Playback
             {
                 currentFrameIndex = bestIndex;
                 handAnimationPlayer.SetFrameIndex(currentFrameIndex);
+                UpdatePreviewFrames();
 
                 if (logDebug)
                 {
@@ -326,6 +332,44 @@ namespace Playback
         public void SetHandPoseProvider(IHandPoseProvider provider)
         {
             handPoseProvider = provider;
+        }
+
+        private void UpdatePreviewFrames()
+        {
+            if (handAnimationPlayer == null)
+            {
+                return;
+            }
+
+            if (recording == null || recording.frames == null || recording.frames.Length == 0 || currentFrameIndex < 0)
+            {
+                handAnimationPlayer.SetPreviewFrames(null, null);
+                return;
+            }
+
+            int lastIndex = recording.frames.Length - 1;
+
+            int forwardCount = Mathf.Max(0, previewForwardLayers);
+            int[] forwardIndices = forwardCount > 0 ? new int[forwardCount] : null;
+            int forwardStep = Mathf.Max(1, previewForwardStepFrames);
+            for (int i = 0; i < forwardCount; i++)
+            {
+                int offset = (i + 1) * forwardStep;
+                int idx = Mathf.Clamp(currentFrameIndex + offset, 0, lastIndex);
+                forwardIndices[i] = idx;
+            }
+
+            int backwardCount = Mathf.Max(0, previewBackwardLayers);
+            int[] backwardIndices = backwardCount > 0 ? new int[backwardCount] : null;
+            int backwardStep = Mathf.Max(1, previewBackwardStepFrames);
+            for (int i = 0; i < backwardCount; i++)
+            {
+                int offset = (i + 1) * backwardStep;
+                int idx = Mathf.Clamp(currentFrameIndex - offset, 0, lastIndex);
+                backwardIndices[i] = idx;
+            }
+
+            handAnimationPlayer.SetPreviewFrames(forwardIndices, backwardIndices);
         }
 
         private void BuildPoseFeatures()
