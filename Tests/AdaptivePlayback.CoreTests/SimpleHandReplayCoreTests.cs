@@ -83,6 +83,49 @@ namespace AdaptivePlayback.CoreTests
             Assert.IsTrue(core.IsSnapped);
         }
 
+        [Test]
+        public void PlaybackPositionFollowsNearestFrameContinuously()
+        {
+            var frames = BuildLinearPath(frameCount: 8);
+            var config = CreateDefaultConfig();
+            config.maxStepPerUpdate = 1;
+            var core = new SimpleHandReplayCore(frames, config);
+
+            core.Step(frames[0].wrist, DefaultDeltaTime);
+            Assert.GreaterOrEqual(core.CurrentInterpolatedIndex, 0f);
+
+            float previousInterp = core.CurrentInterpolatedIndex;
+            int lastIndex = frames.Length - 1;
+            Vector3 destination = frames[lastIndex].wrist;
+            for (int i = 0; i < lastIndex; i++)
+            {
+                core.Step(destination, DefaultDeltaTime);
+                float currentInterp = core.CurrentInterpolatedIndex;
+                Assert.GreaterOrEqual(currentInterp, previousInterp, $"Playback index should not move backwards at iteration {i}.");
+                previousInterp = currentInterp;
+            }
+
+            Assert.AreEqual(lastIndex, Mathf.FloorToInt(core.CurrentInterpolatedIndex));
+        }
+
+        [Test]
+        public void PlaybackPositionClearsWhenReleased()
+        {
+            var frames = BuildLinearPath();
+            var config = CreateDefaultConfig();
+            var core = new SimpleHandReplayCore(frames, config);
+
+            core.Step(frames[2].wrist, DefaultDeltaTime);
+            Assert.IsTrue(core.IsSnapped);
+            Assert.GreaterOrEqual(core.CurrentInterpolatedIndex, 0f);
+
+            Vector3 farPoint = frames[2].wrist + new Vector3(0f, config.releaseRadius * 2f, 0f);
+            core.Step(farPoint, DefaultDeltaTime);
+
+            Assert.AreEqual(-1f, core.CurrentInterpolatedIndex);
+            Assert.IsFalse(core.IsSnapped);
+        }
+
         private static FrameMeta[] BuildLinearPath(int frameCount = 10, float stepMeters = 0.05f)
         {
             var frames = new FrameMeta[frameCount];

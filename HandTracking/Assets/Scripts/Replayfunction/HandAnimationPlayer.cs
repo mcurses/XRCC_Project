@@ -156,11 +156,13 @@ public class HandAnimationPlayer : MonoBehaviour
             Debug.LogWarning("HandAnimationPlayer: SetRecording called with null.");
             recording = null;
             ghostVisualizer?.ClearPreviewFrames();
+            ghostVisualizer?.ClearMovementPath();
             return;
         }
 
         recording = newRecording;
         currentTime = 0f;
         ghostVisualizer?.ClearPreviewFrames();
+        ghostVisualizer?.UpdateMovementPath(recording);
     }
 }

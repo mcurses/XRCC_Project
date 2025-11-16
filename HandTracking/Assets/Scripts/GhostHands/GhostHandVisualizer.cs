@@ -26,6 +26,8 @@ namespace GhostHands
         [SerializeField] [Range(0f, 1f)] private float forwardPreviewMinAlpha = 0.25f;
         [SerializeField] [Range(0f, 1f)] private float backwardPreviewMaxAlpha = 0.35f;
         [SerializeField] [Range(0f, 1f)] private float backwardPreviewMinAlpha = 0.1f;
+        [Header("Movement Path")]
+        [SerializeField] private LineRenderer movementPathRenderer;
 
         private HandModelCreator _handModelCreator;
         private Dictionary<string, Transform> _leftHandJoints;
@@ -37,6 +39,7 @@ namespace GhostHands
         private readonly List<Dictionary<string, Transform>> _backwardRightLayers = new();
         private readonly List<GameObject> _forwardLayerParents = new();
         private readonly List<GameObject> _backwardLayerParents = new();
+        private readonly List<Vector3> _pathPositions = new();
 
         private void Awake()
         {
@@ -193,6 +196,100 @@ namespace GhostHands
                     _backwardRightLayers[i],
                     false);
             }
+        }
+
+        public void UpdateMovementPath(HandRecording.HandRecording recording)
+        {
+            if (movementPathRenderer == null)
+            {
+                return;
+            }
+
+            if (recording == null || recording.frames == null || recording.frames.Length == 0)
+            {
+                ClearMovementPath();
+                return;
+            }
+
+            _pathPositions.Clear();
+
+            foreach (var frame in recording.frames)
+            {
+                if (frame == null)
+                {
+                    continue;
+                }
+
+                if (!TryCalculateFrameCenter(frame, out var center))
+                {
+                    continue;
+                }
+
+                _pathPositions.Add(center + worldOffset);
+            }
+
+            if (_pathPositions.Count == 0)
+            {
+                ClearMovementPath();
+                return;
+            }
+
+            movementPathRenderer.enabled = _pathPositions.Count > 0;
+            movementPathRenderer.positionCount = _pathPositions.Count;
+            for (int i = 0; i < _pathPositions.Count; i++)
+            {
+                movementPathRenderer.SetPosition(i, _pathPositions[i]);
+            }
+        }
+
+        public void ClearMovementPath()
+        {
+            if (movementPathRenderer == null)
+            {
+                return;
+            }
+
+            movementPathRenderer.positionCount = 0;
+            movementPathRenderer.enabled = false;
+        }
+
+        private static bool TryCalculateFrameCenter(HandFrame frame, out Vector3 center)
+        {
+            center = Vector3.zero;
+            int sampleCount = 0;
+
+            sampleCount += AccumulateJointPositions(frame.left, ref center);
+            sampleCount += AccumulateJointPositions(frame.right, ref center);
+
+            if (sampleCount == 0)
+            {
+                return false;
+            }
+
+            center /= sampleCount;
+            return true;
+        }
+
+        private static int AccumulateJointPositions(List<JointData> joints, ref Vector3 accumulator)
+        {
+            if (joints == null)
+            {
+                return 0;
+            }
+
+            int added = 0;
+            foreach (var joint in joints)
+            {
+                if (joint == null)
+                {
+                    continue;
+                }
+
+                accumulator += joint.position;
+                added++;
+            }
+
+            return added;
         }
 
         private void ApplyJointData(List<JointData> data, Dictionary<string, Transform> joints)
