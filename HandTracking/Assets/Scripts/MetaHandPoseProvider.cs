@@ -101,6 +101,12 @@ namespace HandRecording
                 return false;
             }
 
+            if (string.Equals(jointName, "Wrist", StringComparison.OrdinalIgnoreCase))
+            {
+                jointId = HandJointId.HandWristRoot;
+                return true;
+            }
+
             if (JointNameMap.TryGetValue(jointName, out jointId))
             {
                 return true;

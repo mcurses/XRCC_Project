@@ -32,7 +32,7 @@ namespace Playback
         private IHandPoseProvider handPoseProvider;
         private bool providerWarningIssued;
 
-        private const string WristJointName = "Wrist";
+        private const string WristJointName = "HandWristRoot";
 
         private void Awake()
         {
